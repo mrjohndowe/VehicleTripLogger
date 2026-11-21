@@ -4,10 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -203,6 +207,15 @@ class Store(private val context: Context) {
         ignoreUnknownKeys = true
     }
 
+    var theme: AppTheme
+        get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) }
+            ?: AppTheme.System
+        set(value) { prefs.edit().putString("theme", value.name).apply() }
+
+    var motorlogAddress: String
+        get() = prefs.getString("motorlog_address", null) ?: "http://127.0.0.1/motorlog2/"
+        set(value) { prefs.edit().putString("motorlog_address", value).apply() }
+
     fun trips(): List<Trip> =
         runCatching {
             json.decodeFromString<List<Trip>>(
@@ -255,13 +268,30 @@ fun VehicleTripLoggerApp() {
         mutableStateOf<Inspection?>(null)
     }
 
-    MaterialTheme {
+    var theme by remember { mutableStateOf(store.theme) }
+    val dark = when (theme) {
+        AppTheme.System -> isSystemInDarkTheme()
+        AppTheme.Light -> false
+        AppTheme.Dark -> true
+    }
+    LaunchedEffect(dark, context) {
+        val clear = android.graphics.Color.TRANSPARENT
+        val barStyle = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        (context as? ComponentActivity)?.enableEdgeToEdge(barStyle, barStyle)
+    }
+
+    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
 
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
                         Text("Vehicle Trip Logger")
+                    },
+                    actions = {
+                        IconButton(onClick = { tab = 3 }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings")
+                        }
                     }
                 )
             },
@@ -306,7 +336,7 @@ fun VehicleTripLoggerApp() {
 
         ) { pad ->
 
-            if (editingInspection != null) {
+            if (editingInspection != null && tab != 3) {
 
                 InspectionScreen(
                     inspection = editingInspection!!,
@@ -354,6 +384,15 @@ fun VehicleTripLoggerApp() {
                         onOpen = { inspection ->
                             editingInspection = inspection
                         },
+                        modifier = Modifier.padding(pad)
+                    )
+
+                    3 -> MotorlogSettings(
+                        theme = theme,
+                        onThemeChange = { theme = it; store.theme = it },
+                        store = store,
+                        trips = trips,
+                        inspections = inspections,
                         modifier = Modifier.padding(pad)
                     )
                 }

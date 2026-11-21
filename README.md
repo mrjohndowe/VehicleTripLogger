@@ -5,3 +5,22 @@ Android starter app for passenger-vehicle trip logging and interactive inspectio
 Includes trip logging, odometer tracking, passenger vehicle inspection, pass/fail/N/A controls, notes, camera/gallery photo attachments, and local persistence.
 
 See `GITHUB_BUILD.md` for GitHub Actions APK build instructions.
+
+## Android appearance and Motorlog2
+
+Open the gear icon in the Android app to choose **System**, **Light**, or **Dark**.
+
+1. In Motorlog2, add the target vehicle and generate an API token under **Settings**.
+2. In the Android app, open the gear icon and enter the site address and token. The app saves the address and keeps the token only while that screen is open.
+3. Connect, select a Motorlog vehicle and a saved record, then tap **Send selected record**. Trips appear under **Trips**. Inspections appear as drafts under **Inspections**, with the Android checklist details in the draft comments and evidence photos attached. Review the Motorlog checklist before submitting the draft.
+
+The default address is `http://127.0.0.1/motorlog2/`. For a USB-connected Android phone with USB debugging enabled, run this on the PC running XAMPP, using the XAMPP HTTP port if it differs from 80.
+
+```powershell
+adb reverse tcp:80 tcp:80
+
+```
+
+For an Android Studio emulator on that PC, use `http://10.0.2.2/motorlog2/`. For wireless access, use an HTTPS Motorlog URL reachable by the phone with a trusted certificate.
+
+Sending the same record and vehicle again retries the previous submission. Editing an inspection on Android and sending it again creates a new draft snapshot. Sending an inspection with photos can stop after the draft is created if a photo fails to upload. Retry the same record to resume.
