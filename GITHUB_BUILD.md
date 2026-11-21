@@ -1,26 +1,30 @@
-# Vehicle Trip Logger: GitHub APK Build
+# Vehicle Trip Logger APK releases
 
-Repository: https://github.com/mrjohndowe/VehicleTripLogger
+Each push to `main` or `master` builds a signed Android release APK and publishes it under [GitHub Releases](https://github.com/mrjohndowe/VehicleTripLogger/releases). The workflow builds the tip of the push, so a push containing multiple commits produces one release.
 
-## Upload
-1. Open the repository on GitHub.
-2. Choose **Add file → Upload files**.
-3. Upload the **contents of this folder**, not this ZIP itself.
-4. Commit to `main`.
+The version uses `1.0.<code>`, where the Android version code is the workflow run number plus one. This makes the first release code higher than the original debug APK's code of 1. Rerunning the same workflow run reuses its version and release tag. Starting a new run from **Actions → Release Android APK → Run workflow** on the release branch assigns a new version.
 
-The repository root must contain `app/`, `.github/`, `build.gradle.kts`, `settings.gradle.kts`, and `gradle.properties`.
+## Configure signing once
 
-## Build
-GitHub Actions will automatically run **Build Android APK** after the commit.
+Generate a PKCS12 keystore with the expected alias. Run this from a secure directory outside the repository and enter a strong password at the prompt.
 
-You can also use **Actions → Build Android APK → Run workflow**.
+```powershell
+keytool -genkeypair -keystore vehicletriplogger-release.p12 -storetype PKCS12 -alias vehicletriplogger -keyalg RSA -keysize 3072 -validity 10000
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath 'vehicletriplogger-release.p12').Path)) | Set-Clipboard
 
-## Download
-Open the completed workflow run. Under **Artifacts**, download `VehicleTripLogger-debug-apk`.
+```
 
-Extract it to get `app-debug.apk`.
+Under the repository's **Settings → Secrets and variables → Actions**, add these repository secrets.
 
-## Install
-Copy `app-debug.apk` to your Android phone, open it, allow installation from that source if Android asks, and install.
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The Base64 keystore copied to the clipboard |
+| `ANDROID_KEYSTORE_PASSWORD` | The password entered when generating the keystore |
 
-This is a debug APK for personal/testing use. A production release should use a release signing key and a release workflow.
+Keep a secure backup of the keystore and password. Android requires the same signing key to install future updates over the existing release app.
+
+## Download and install
+
+Open the version you want under **Releases** and download `VehicleTripLogger-v1.0.<code>.apk` from **Assets**. Open the APK on your Android phone and allow installs from that source if prompted.
+
+If you previously installed a debug APK signed with a different key, back up any trip or inspection data you need before uninstalling it. Android requires that uninstall before installing the first release APK signed with the new key.
