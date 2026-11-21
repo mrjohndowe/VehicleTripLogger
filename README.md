@@ -12,7 +12,7 @@ Open the gear icon in the Android app to choose **System**, **Light**, or **Dark
 
 1. In Motorlog2, add the target vehicle and generate an API token under **Settings**.
 2. In the Android app, open the gear icon and enter the site address and token. The app saves the address and keeps the token only while that screen is open.
-3. Connect, select a Motorlog vehicle and a saved record, then tap **Send selected record**. Trips appear under **Trips**. Inspections appear as drafts under **Inspections**, with the Android checklist details in the draft comments and evidence photos attached. Review the Motorlog checklist before submitting the draft.
+3. Connect, select a Motorlog vehicle and a saved record, then tap **Send selected record**. Trips appear under **Trips**. Inspections appear as drafts under **Inspections**, with results, notes, and photos attached to their matching questions. Review the Motorlog checklist before submitting the draft.
 
 The default address is `http://127.0.0.1/motorlog2/`. For a USB-connected Android phone with USB debugging enabled, run this on the PC running XAMPP, using the XAMPP HTTP port if it differs from 80.
 
@@ -27,3 +27,12 @@ $adb = 'C:\Users\MrJohnDowe\AppData\Local\Android\Sdk\platform-tools\adb.exe'
 For an Android Studio emulator on that PC, use `http://10.0.2.2/motorlog2/`. For wireless access, use an HTTPS Motorlog URL reachable by the phone with a trusted certificate.
 
 Sending the same record and vehicle again retries the previous submission. Editing an inspection on Android and sending it again creates a new draft snapshot. Sending an inspection with photos can stop after the draft is created if a photo fails to upload. Retry the same record to resume.
+
+### Install the shared inspection questions on Motorlog2
+
+From this repository, run the installer against the Motorlog2 site folder. It reads the 76 questions from the Android source and backs up the four website files it updates to a sibling folder. Existing inspections retain their original questions. New website inspections and Android uploads use the mobile questions.
+
+```powershell
+python tools/install_motorlog_checklist.py B:\htdocs\motorlog2
+
+```

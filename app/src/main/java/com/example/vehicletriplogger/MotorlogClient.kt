@@ -19,7 +19,7 @@ internal class MotorlogClient(address: String, private val token: String) {
             (base.scheme == "https" || (base.scheme == "http" && base.host in listOf("127.0.0.1", "10.0.2.2")))) {
             "Use an HTTPS Motorlog address or local HTTP over USB or the Android emulator."
         }
-        require(token.matches(Regex("ml_[0-9a-fA-F]{64}"))) { "Enter the API token from Motorlog Settings." }
+        require(token.matches(Regex("ml_[0-9a-fA-F]{64}"))) { "Paste the Motorlog API key that starts with ml_." }
     }
 
     fun workspace(): JSONObject = request("state")
@@ -43,27 +43,29 @@ internal class MotorlogClient(address: String, private val token: String) {
     }
 
     fun sendInspection(inspection: Inspection, vehicle: JSONObject, workspace: JSONObject) {
-        val rows = inspection.items.filter { it.status != "UNSET" || it.notes.isNotBlank() }
-        val comments = (listOf(inspection.overallNotes, "Android vehicle: ${inspection.vehicle}".takeIf {
-            inspection.vehicle.isNotBlank()
-        }.orEmpty()) + rows.map {
-            "${it.title}: ${it.status}" + if (it.notes.isBlank()) "" else " — ${it.notes}"
-        }).filter(String::isNotBlank).joinToString("\n")
+        val siteChecklist = workspace.getJSONObject("options").getJSONObject("checklist")
+        val keysByTitle = siteChecklist.keys().asSequence().associateBy { key ->
+            siteChecklist.getJSONArray(key).getString(1)
+        }
+        require(inspection.items.all { it.title in keysByTitle }) {
+            "Install the shared inspection checklist on Motorlog2 before sending this inspection."
+        }
+        val comments = inspection.overallNotes
 
         val fields = JSONObject()
         for (field in listOf("model_year", "make", "model", "vin", "plate", "color")) {
             fields.put(field, vehicle.opt(field) ?: JSONObject.NULL)
         }
         val checklist = JSONObject()
-        for ((key, title) in motorlogChecklist) {
-            val item = rows.firstOrNull { it.title == title } ?: continue
+        for (item in inspection.items) {
+            val key = keysByTitle.getValue(item.title)
             val result = when (item.status) {
                 "PASS" -> "pass"
                 "FAIL" -> "fail"
                 "NA" -> "na"
                 else -> ""
             }
-            checklist.put(key, JSONObject().put("result", result))
+            checklist.put(key, JSONObject().put("result", result).put("notes", item.notes))
         }
         val saved = save("inspection", "draft", inspection.id, fields
             .put("vehicle_id", vehicle.getInt("id"))
@@ -80,6 +82,7 @@ internal class MotorlogClient(address: String, private val token: String) {
                     save("photo", "upload", item.id, JSONObject()
                         .put("owner_kind", "inspection")
                         .put("owner_id", saved.getInt("id"))
+                        .put("item_key", keysByTitle.getValue(item.title))
                         .put("caption", item.title.take(220))
                         .put("image", photo(File(path))))
                 }
@@ -155,13 +158,3 @@ internal class MotorlogClient(address: String, private val token: String) {
         }
     }
 }
-
-// Only copy results directly when the checks cover the same component.
-private val motorlogChecklist = mapOf(
-    "parking_brake" to "Parking brake holds vehicle",
-    "brake_lights" to "Brake lights",
-    "oil" to "Engine oil level/condition checked",
-    "leaks" to "No visible fluid leaks",
-    "battery" to "Battery / terminals appear secure",
-    "horn" to "Horn"
-)
