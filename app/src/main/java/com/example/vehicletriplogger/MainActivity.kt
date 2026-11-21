@@ -964,7 +964,6 @@ fun InspectionRow(
                 }
             }
         }
-    }
 
     Card(
         modifier = Modifier
