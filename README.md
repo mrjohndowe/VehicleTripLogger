@@ -17,7 +17,10 @@ Open the gear icon in the Android app to choose **System**, **Light**, or **Dark
 The default address is `http://127.0.0.1/motorlog2/`. For a USB-connected Android phone with USB debugging enabled, run this on the PC running XAMPP, using the XAMPP HTTP port if it differs from 80.
 
 ```powershell
-adb reverse tcp:80 tcp:80
+$adb = 'C:\Users\MrJohnDowe\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+& $adb devices -l
+& $adb reverse tcp:80 tcp:80
+
 
 ```
 
