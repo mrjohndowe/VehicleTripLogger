@@ -1,0 +1,172 @@
+package com.example.vehicletriplogger
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+enum class AppTheme { System, Light, Dark }
+
+private data class MotorlogRecord(val label: String, val trip: Trip? = null, val inspection: Inspection? = null)
+
+@Composable
+fun MotorlogSettings(
+    theme: AppTheme,
+    onThemeChange: (AppTheme) -> Unit,
+    store: Store,
+    trips: List<Trip>,
+    inspections: List<Inspection>,
+    modifier: Modifier = Modifier
+) {
+    var address by remember { mutableStateOf(store.motorlogAddress) }
+    var token by remember { mutableStateOf("") }
+    var workspace by remember { mutableStateOf<JSONObject?>(null) }
+    var vehicle by remember { mutableStateOf<JSONObject?>(null) }
+    var record by remember { mutableStateOf<MotorlogRecord?>(null) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val records = remember(trips, inspections) {
+        trips.map { MotorlogRecord("Trip · ${it.date} · ${it.purpose}", trip = it) } +
+            inspections.map { MotorlogRecord("Inspection · ${it.date} · ${it.vehicle}", inspection = it) }
+    }
+
+    fun runRequest(block: suspend () -> Unit) {
+        busy = true
+        status = ""
+        scope.launch {
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = error.message ?: "Motorlog request failed. Check the connection and try again."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Appearance", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in AppTheme.entries) {
+                FilterChip(selected = theme == option, onClick = { onThemeChange(option) }, label = { Text(option.name) })
+            }
+        }
+
+        HorizontalDivider()
+        Text("Send to Motorlog2", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it; workspace = null; vehicle = null },
+            label = { Text("Motorlog site address") },
+            enabled = !busy,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it; workspace = null; vehicle = null },
+            label = { Text("Motorlog API token") },
+            enabled = !busy,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Generate a token in Motorlog Settings. Use USB port forwarding for 127.0.0.1, or 10.0.2.2 in the emulator.")
+        OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = {
+            runRequest {
+                val client = MotorlogClient(address, token.trim())
+                workspace = withContext(Dispatchers.IO) { client.workspace() }
+                store.motorlogAddress = address.trim()
+                val vehicles = workspace?.optJSONArray("vehicles")
+                status = if (vehicles == null || vehicles.length() == 0) {
+                    "Connected. Add a vehicle in Motorlog before sending a record."
+                } else {
+                    "Connected to Motorlog."
+                }
+            }
+        }) { Text("Connect") }
+
+        val connected = workspace
+        if (connected != null) {
+            val vehicles = connected.optJSONArray("vehicles")
+            if (vehicles != null && vehicles.length() > 0) {
+                val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
+                MotorlogPicker("Choose vehicle", vehicle, choices, ::motorlogVehicleName, !busy) { vehicle = it }
+            }
+            if (records.isEmpty()) {
+                Text("Save a trip or inspection to send it.")
+            } else {
+                MotorlogPicker("Choose saved record", record, records, { it.label }, !busy) { record = it }
+            }
+
+            val selectedVehicle = vehicle
+            val selectedRecord = record
+            Button(enabled = !busy && selectedVehicle != null && selectedRecord != null, onClick = {
+                if (selectedVehicle != null && selectedRecord != null) {
+                    runRequest {
+                        val client = MotorlogClient(address, token.trim())
+                        withContext(Dispatchers.IO) {
+                            selectedRecord.trip?.let { client.sendTrip(it, selectedVehicle, connected) }
+                            selectedRecord.inspection?.let { client.sendInspection(it, selectedVehicle, connected) }
+                        }
+                        status = if (selectedRecord.trip != null) "Trip sent to Motorlog." else "Inspection draft and attached photos sent to Motorlog."
+                    }
+                }
+            }) { Text("Send selected record") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.isNotBlank()) Text(status)
+    }
+}
+
+private fun motorlogVehicleName(vehicle: JSONObject): String {
+    val name = listOf("model_year", "make", "model", "plate")
+        .mapNotNull { vehicle.optString(it).takeUnless { value -> value.isBlank() || value == "null" } }
+        .joinToString(" ")
+    return "#${vehicle.getInt("id")} · $name"
+}
+
+@Composable
+private fun <T> MotorlogPicker(
+    placeholder: String,
+    selected: T?,
+    options: List<T>,
+    label: (T) -> String,
+    enabled: Boolean,
+    onSelect: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
+            Text(selected?.let(label) ?: placeholder)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (option in options) {
+                DropdownMenuItem(text = { Text(label(option)) }, onClick = {
+                    expanded = false
+                    onSelect(option)
+                })
+            }
+        }
+    }
+}
