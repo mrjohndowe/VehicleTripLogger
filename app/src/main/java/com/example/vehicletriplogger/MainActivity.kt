@@ -6,9 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.launch
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Home
@@ -38,9 +35,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class Trip(
@@ -52,7 +49,8 @@ data class Trip(
     val endOdometer: Double = 0.0,
     val notes: String = ""
 ) {
-    val miles: Double get() = (endOdometer - startOdometer).coerceAtLeast(0.0)
+    val miles: Double
+        get() = (endOdometer - startOdometer).coerceAtLeast(0.0)
 }
 
 @Serializable
@@ -76,72 +74,115 @@ data class Inspection(
     val overallNotes: String = ""
 )
 
-fun now(): String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+fun now(): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
 
 fun defaultInspection(): List<InspectionItem> {
     val groups = listOf(
         "IDENTIFICATION & DOCUMENTS" to listOf(
-            "VIN / vehicle identification", "License plate and registration",
-            "Insurance card / proof of insurance", "Odometer reading recorded"
+            "VIN / vehicle identification",
+            "License plate and registration",
+            "Insurance card / proof of insurance",
+            "Odometer reading recorded"
         ),
         "EXTERIOR & BODY" to listOf(
-            "Body panels free of unsafe damage", "Bumpers and guards secure",
-            "Doors open, close and latch", "Hood and trunk/hatch latch securely",
-            "Windows free of dangerous cracks", "Windshield free of critical damage",
+            "Body panels free of unsafe damage",
+            "Bumpers and guards secure",
+            "Doors open, close and latch",
+            "Hood and trunk/hatch latch securely",
+            "Windows free of dangerous cracks",
+            "Windshield free of critical damage",
             "Mirrors present, secure and properly positioned"
         ),
         "TIRES & WHEELS" to listOf(
-            "Left front tire condition and tread", "Right front tire condition and tread",
-            "Left rear tire condition and tread", "Right rear tire condition and tread",
-            "Spare tire / inflator / repair kit present", "Wheels/rims free of dangerous damage",
-            "Lug nuts/studs appear secure", "Tire pressures checked"
+            "Left front tire condition and tread",
+            "Right front tire condition and tread",
+            "Left rear tire condition and tread",
+            "Right rear tire condition and tread",
+            "Spare tire / inflator / repair kit present",
+            "Wheels/rims free of dangerous damage",
+            "Lug nuts/studs appear secure",
+            "Tire pressures checked"
         ),
         "LIGHTS & ELECTRICAL" to listOf(
-            "Low-beam headlights", "High-beam headlights", "Front turn signals",
-            "Rear turn signals", "Brake lights", "Tail/marker lights",
-            "Hazard flashers", "Reverse lights", "License plate light",
-            "Interior lights", "Battery / terminals appear secure",
+            "Low-beam headlights",
+            "High-beam headlights",
+            "Front turn signals",
+            "Rear turn signals",
+            "Brake lights",
+            "Tail/marker lights",
+            "Hazard flashers",
+            "Reverse lights",
+            "License plate light",
+            "Interior lights",
+            "Battery / terminals appear secure",
             "No critical warning lights illuminated"
         ),
         "CONTROLS & VISIBILITY" to listOf(
-            "Horn", "Windshield wipers", "Windshield washer fluid/spray",
-            "Defroster / defogger", "Parking brake", "Steering wheel/control response",
+            "Horn",
+            "Windshield wipers",
+            "Windshield washer fluid/spray",
+            "Defroster / defogger",
+            "Parking brake",
+            "Steering wheel/control response",
             "Seat adjustment controls lock securely"
         ),
         "BRAKES, STEERING & SUSPENSION" to listOf(
-            "Brake pedal feels firm and normal", "Parking brake holds vehicle",
-            "No abnormal brake noise/vibration", "Steering response is normal",
-            "No excessive steering play", "No unusual suspension noise",
+            "Brake pedal feels firm and normal",
+            "Parking brake holds vehicle",
+            "No abnormal brake noise/vibration",
+            "Steering response is normal",
+            "No excessive steering play",
+            "No unusual suspension noise",
             "Vehicle sits level with no obvious suspension issue"
         ),
         "ENGINE & UNDER-HOOD" to listOf(
-            "Engine oil level/condition checked", "Coolant level checked when safe",
-            "Brake fluid level checked", "Power steering fluid checked if equipped",
-            "Washer fluid level checked", "Belts/hoses appear serviceable",
-            "No visible fluid leaks", "Engine starts and idles normally"
+            "Engine oil level/condition checked",
+            "Coolant level checked when safe",
+            "Brake fluid level checked",
+            "Power steering fluid checked if equipped",
+            "Washer fluid level checked",
+            "Belts/hoses appear serviceable",
+            "No visible fluid leaks",
+            "Engine starts and idles normally"
         ),
         "EXHAUST & EMISSIONS" to listOf(
-            "Exhaust system appears secure", "No unusual exhaust noise",
-            "No visible exhaust leak", "No unusual smoke/odor"
+            "Exhaust system appears secure",
+            "No unusual exhaust noise",
+            "No visible exhaust leak",
+            "No unusual smoke/odor"
         ),
         "INTERIOR & PASSENGER SAFETY" to listOf(
-            "Driver seat secure", "Passenger seats secure",
-            "All accessible seat belts latch and retract", "Seat belt webbing undamaged",
-            "Airbag/SRS warning status checked", "Child-seat anchors/latches accessible if equipped",
-            "Floor areas clear of loose hazards", "Emergency exit/access paths clear"
+            "Driver seat secure",
+            "Passenger seats secure",
+            "All accessible seat belts latch and retract",
+            "Seat belt webbing undamaged",
+            "Airbag/SRS warning status checked",
+            "Child-seat anchors/latches accessible if equipped",
+            "Floor areas clear of loose hazards",
+            "Emergency exit/access paths clear"
         ),
         "SAFETY EQUIPMENT" to listOf(
-            "First-aid kit present if required", "Fire extinguisher present if required",
+            "First-aid kit present if required",
+            "Fire extinguisher present if required",
             "Warning triangles/reflectors present if required",
-            "Flashlight/emergency supplies present", "Jack/tools present if applicable"
+            "Flashlight/emergency supplies present",
+            "Jack/tools present if applicable"
         ),
         "ROAD TEST / FINAL CHECK" to listOf(
-            "Vehicle accelerates normally", "Vehicle tracks straight",
-            "Brakes operate normally during controlled test", "No abnormal vibration",
-            "No abnormal warning lights after test", "No unusual noises during operation"
+            "Vehicle accelerates normally",
+            "Vehicle tracks straight",
+            "Brakes operate normally during controlled test",
+            "No abnormal vibration",
+            "No abnormal warning lights after test",
+            "No unusual noises during operation"
         )
     )
-    return groups.flatMap { (section, titles) ->
+
+    return groups.flatMap { group ->
+        val section = group.first
+        val titles = group.second
+
         titles.map { title ->
             InspectionItem(
                 id = UUID.randomUUID().toString(),
@@ -154,161 +195,421 @@ fun defaultInspection(): List<InspectionItem> {
 }
 
 class Store(private val context: Context) {
-    private val prefs = context.getSharedPreferences("vehicle_logger", Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true }
 
-    fun trips(): List<Trip> = runCatching {
-        json.decodeFromString(prefs.getString("trips", "[]")!!)
-    }.getOrDefault(emptyList())
+    private val prefs =
+        context.getSharedPreferences("vehicle_logger", Context.MODE_PRIVATE)
 
-    fun saveTrips(value: List<Trip>) {
-        prefs.edit().putString("trips", json.encodeToString(value)).apply()
+    private val json = Json {
+        ignoreUnknownKeys = true
     }
 
-    fun inspections(): List<Inspection> = runCatching {
-        json.decodeFromString(prefs.getString("inspections", "[]")!!)
-    }.getOrDefault(emptyList())
+    fun trips(): List<Trip> =
+        runCatching {
+            json.decodeFromString<List<Trip>>(
+                prefs.getString("trips", "[]") ?: "[]"
+            )
+        }.getOrDefault(emptyList())
+
+    fun saveTrips(value: List<Trip>) {
+        prefs.edit()
+            .putString("trips", json.encodeToString(value))
+            .apply()
+    }
+
+    fun inspections(): List<Inspection> =
+        runCatching {
+            json.decodeFromString<List<Inspection>>(
+                prefs.getString("inspections", "[]") ?: "[]"
+            )
+        }.getOrDefault(emptyList())
 
     fun saveInspections(value: List<Inspection>) {
-        prefs.edit().putString("inspections", json.encodeToString(value)).apply()
+        prefs.edit()
+            .putString("inspections", json.encodeToString(value))
+            .apply()
     }
 }
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { VehicleTripLoggerApp() }
+
+        setContent {
+            VehicleTripLoggerApp()
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VehicleTripLoggerApp() {
+
     val context = LocalContext.current
     val store = remember { Store(context) }
+
     var tab by remember { mutableStateOf(0) }
     var trips by remember { mutableStateOf(store.trips()) }
     var inspections by remember { mutableStateOf(store.inspections()) }
-    var editingInspection by remember { mutableStateOf<Inspection?>(null) }
+    var editingInspection by remember {
+        mutableStateOf<Inspection?>(null)
+    }
 
     MaterialTheme {
+
         Scaffold(
             topBar = {
-                TopAppBar(title = { Text("Vehicle Trip Logger") })
+                TopAppBar(
+                    title = {
+                        Text("Vehicle Trip Logger")
+                    }
+                )
             },
+
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Default.Home, null) }, label = { Text("Home") })
-                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(Icons.Default.DirectionsCar, null) }, label = { Text("Trips") })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Icon(Icons.Default.FactCheck, null) }, label = { Text("Inspect") })
+
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        icon = {
+                            Icon(Icons.Default.Home, null)
+                        },
+                        label = {
+                            Text("Home")
+                        }
+                    )
+
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        icon = {
+                            Icon(Icons.Default.DirectionsCar, null)
+                        },
+                        label = {
+                            Text("Trips")
+                        }
+                    )
+
+                    NavigationBarItem(
+                        selected = tab == 2,
+                        onClick = { tab = 2 },
+                        icon = {
+                            Icon(Icons.Default.FactCheck, null)
+                        },
+                        label = {
+                            Text("Inspect")
+                        }
+                    )
                 }
             }
+
         ) { pad ->
+
             if (editingInspection != null) {
+
                 InspectionScreen(
                     inspection = editingInspection!!,
-                    onChange = { editingInspection = it },
+                    onChange = { updated ->
+                        editingInspection = updated
+                    },
                     onSave = {
-                        inspections = listOf(it) + inspections.filterNot { x -> x.id == it.id }
+
+                        inspections =
+                            listOf(it) +
+                                    inspections.filterNot { existing ->
+                                        existing.id == it.id
+                                    }
+
                         store.saveInspections(inspections)
                         editingInspection = null
                     },
                     modifier = Modifier.padding(pad)
                 )
-            } else when (tab) {
-                0 -> HomeScreen(trips, inspections, Modifier.padding(pad))
-                1 -> TripScreen(
-                    trips = trips,
-                    onSave = {
-                        trips = listOf(it) + trips
-                        store.saveTrips(trips)
-                    },
-                    modifier = Modifier.padding(pad)
-                )
-                2 -> InspectionListScreen(
-                    inspections = inspections,
-                    onNew = { editingInspection = Inspection() },
-                    onOpen = { editingInspection = it },
-                    modifier = Modifier.padding(pad)
-                )
+
+            } else {
+
+                when (tab) {
+
+                    0 -> HomeScreen(
+                        trips = trips,
+                        inspections = inspections,
+                        modifier = Modifier.padding(pad)
+                    )
+
+                    1 -> TripScreen(
+                        trips = trips,
+                        onSave = { trip ->
+                            trips = listOf(trip) + trips
+                            store.saveTrips(trips)
+                        },
+                        modifier = Modifier.padding(pad)
+                    )
+
+                    2 -> InspectionListScreen(
+                        inspections = inspections,
+                        onNew = {
+                            editingInspection = Inspection()
+                        },
+                        onOpen = { inspection ->
+                            editingInspection = inspection
+                        },
+                        modifier = Modifier.padding(pad)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun HomeScreen(trips: List<Trip>, inspections: List<Inspection>, modifier: Modifier) {
-    val totalMiles = trips.sumOf { it.miles }
-    val failures = inspections.sumOf { i -> i.items.count { it.status == "FAIL" } }
-    Column(modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
-        Text("Dashboard", style = MaterialTheme.typography.headlineMedium)
+fun HomeScreen(
+    trips: List<Trip>,
+    inspections: List<Inspection>,
+    modifier: Modifier
+) {
+
+    val totalMiles = trips.sumOf { trip ->
+        trip.miles
+    }
+
+    val failures = inspections.sumOf { inspection ->
+        inspection.items.count { item ->
+            item.status == "FAIL"
+        }
+    }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+
+        Text(
+            "Dashboard",
+            style = MaterialTheme.typography.headlineMedium
+        )
+
         Spacer(Modifier.height(16.dp))
-        StatCard("Trips logged", trips.size.toString())
-        StatCard("Miles logged", "%.1f".format(totalMiles))
-        StatCard("Inspections", inspections.size.toString())
-        StatCard("Open inspection failures", failures.toString())
+
+        StatCard(
+            "Trips logged",
+            trips.size.toString()
+        )
+
+        StatCard(
+            "Miles logged",
+            "%.1f".format(totalMiles)
+        )
+
+        StatCard(
+            "Inspections",
+            inspections.size.toString()
+        )
+
+        StatCard(
+            "Open inspection failures",
+            failures.toString()
+        )
+
         Spacer(Modifier.height(16.dp))
+
         Card {
-            Column(Modifier.padding(16.dp)) {
-                Text("Safety note", style = MaterialTheme.typography.titleMedium)
+
+            Column(
+                Modifier.padding(16.dp)
+            ) {
+
+                Text(
+                    "Safety note",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
                 Spacer(Modifier.height(8.dp))
-                Text("A failed safety item should be reviewed before the vehicle is placed into service. This app is a recordkeeping tool, not a substitute for a qualified mechanical inspection.")
+
+                Text(
+                    "A failed safety item should be reviewed before the vehicle is placed into service. " +
+                            "This app is a recordkeeping tool, not a substitute for a qualified mechanical inspection."
+                )
             }
         }
     }
 }
 
 @Composable
-fun StatCard(label: String, value: String) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-        Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+fun StatCard(
+    label: String,
+    value: String
+) {
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+    ) {
+
+        Row(
+            modifier = Modifier.padding(18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+
             Text(label)
-            Text(value, style = MaterialTheme.typography.titleLarge)
+
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge
+            )
         }
     }
 }
 
 @Composable
-fun TripScreen(trips: List<Trip>, onSave: (Trip) -> Unit, modifier: Modifier) {
+fun TripScreen(
+    trips: List<Trip>,
+    onSave: (Trip) -> Unit,
+    modifier: Modifier
+) {
+
     var driver by remember { mutableStateOf("") }
     var purpose by remember { mutableStateOf("") }
     var start by remember { mutableStateOf("") }
     var end by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
-    Column(modifier.fillMaxSize().padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Trip Logger", style = MaterialTheme.typography.headlineMedium)
-            Icon(Icons.Default.DirectionsCar, null)
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+
+            Text(
+                "Trip Logger",
+                style = MaterialTheme.typography.headlineMedium
+            )
+
+            Icon(
+                Icons.Default.DirectionsCar,
+                null
+            )
         }
+
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(driver, { driver = it }, Modifier.fillMaxWidth(), label = { Text("Driver") })
-        OutlinedTextField(purpose, { purpose = it }, Modifier.fillMaxWidth(), label = { Text("Trip purpose") })
-        OutlinedTextField(start, { start = it }, Modifier.fillMaxWidth(), label = { Text("Start odometer") })
-        OutlinedTextField(end, { end = it }, Modifier.fillMaxWidth(), label = { Text("End odometer") })
-        OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes") })
+
+        OutlinedTextField(
+            value = driver,
+            onValueChange = { driver = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Driver") }
+        )
+
+        OutlinedTextField(
+            value = purpose,
+            onValueChange = { purpose = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Trip purpose") }
+        )
+
+        OutlinedTextField(
+            value = start,
+            onValueChange = { start = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Start odometer") }
+        )
+
+        OutlinedTextField(
+            value = end,
+            onValueChange = { end = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("End odometer") }
+        )
+
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Notes") }
+        )
+
         Spacer(Modifier.height(8.dp))
+
         Button(
             onClick = {
-                val s = start.toDoubleOrNull() ?: 0.0
-                val e = end.toDoubleOrNull() ?: s
-                onSave(Trip(driver = driver, purpose = purpose, startOdometer = s, endOdometer = e, notes = notes))
-                driver = ""; purpose = ""; start = ""; end = ""; notes = ""
+
+                val startValue =
+                    start.toDoubleOrNull() ?: 0.0
+
+                val endValue =
+                    end.toDoubleOrNull() ?: startValue
+
+                onSave(
+                    Trip(
+                        driver = driver,
+                        purpose = purpose,
+                        startOdometer = startValue,
+                        endOdometer = endValue,
+                        notes = notes
+                    )
+                )
+
+                driver = ""
+                purpose = ""
+                start = ""
+                end = ""
+                notes = ""
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save Trip") }
+        ) {
+
+            Icon(
+                Icons.Default.Save,
+                null
+            )
+
+            Spacer(Modifier.width(8.dp))
+
+            Text("Save Trip")
+        }
 
         Spacer(Modifier.height(16.dp))
-        LazyColumn(Modifier.weight(1f)) {
-            items(trips) { trip ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("${trip.date} • ${"%.1f".format(trip.miles)} mi", style = MaterialTheme.typography.titleMedium)
-                        Text("${trip.driver.ifBlank { "No driver" }} • ${trip.purpose.ifBlank { "No purpose" }}")
-                        if (trip.notes.isNotBlank()) Text(trip.notes)
+
+        LazyColumn(
+            Modifier.weight(1f)
+        ) {
+
+            items(
+                items = trips,
+                key = { trip: Trip -> trip.id }
+            ) { trip: Trip ->
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+
+                    Column(
+                        Modifier.padding(14.dp)
+                    ) {
+
+                        Text(
+                            "${trip.date} • ${"%.1f".format(trip.miles)} mi",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text(
+                            "${trip.driver.ifBlank { "No driver" }} • " +
+                                    trip.purpose.ifBlank { "No purpose" }
+                        )
+
+                        if (trip.notes.isNotBlank()) {
+                            Text(trip.notes)
+                        }
                     }
                 }
             }
@@ -323,26 +624,85 @@ fun InspectionListScreen(
     onOpen: (Inspection) -> Unit,
     modifier: Modifier
 ) {
-    Column(modifier.fillMaxSize().padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Inspections", style = MaterialTheme.typography.headlineMedium)
-            FilledTonalButton(onClick = onNew) {
-                Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("New")
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+
+            Text(
+                "Inspections",
+                style = MaterialTheme.typography.headlineMedium
+            )
+
+            FilledTonalButton(
+                onClick = onNew
+            ) {
+
+                Icon(
+                    Icons.Default.Add,
+                    null
+                )
+
+                Spacer(Modifier.width(5.dp))
+
+                Text("New")
             }
         }
+
         Spacer(Modifier.height(10.dp))
-        LazyColumn(Modifier.weight(1f)) {
-            items(inspections) { inspection ->
-                val fails = inspection.items.count { it.status == "FAIL" }
-                val unset = inspection.items.count { it.status == "UNSET" }
+
+        LazyColumn(
+            Modifier.weight(1f)
+        ) {
+
+            items(
+                items = inspections,
+                key = { inspection: Inspection -> inspection.id }
+            ) { inspection: Inspection ->
+
+                val fails = inspection.items.count { item ->
+                    item.status == "FAIL"
+                }
+
+                val unset = inspection.items.count { item ->
+                    item.status == "UNSET"
+                }
+
                 Card(
-                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                    onClick = { onOpen(inspection) }
+                    onClick = {
+                        onOpen(inspection)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
                 ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(inspection.vehicle.ifBlank { "Vehicle inspection" }, style = MaterialTheme.typography.titleMedium)
-                        Text("${inspection.date} • Odometer ${inspection.odometer}")
-                        Text("Failures: $fails • Unchecked: $unset")
+
+                    Column(
+                        Modifier.padding(16.dp)
+                    ) {
+
+                        Text(
+                            inspection.vehicle.ifBlank {
+                                "Vehicle inspection"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text(
+                            "${inspection.date} • Odometer ${inspection.odometer}"
+                        )
+
+                        Text(
+                            "Failures: $fails • Unchecked: $unset"
+                        )
                     }
                 }
             }
@@ -354,72 +714,187 @@ fun InspectionListScreen(
 fun InspectionScreen(
     inspection: Inspection,
     onChange: (Inspection) -> Unit,
-    onSave: () -> Unit,
+    onSave: (Inspection) -> Unit,
     modifier: Modifier
 ) {
-    var expanded by remember { mutableStateOf<String?>(null) }
+
+    var expanded by remember {
+        mutableStateOf<String?>(null)
+    }
+
     val context = LocalContext.current
 
-    Column(modifier.fillMaxSize()) {
+    val groupedSections =
+        remember(inspection.items) {
+            inspection.items.groupBy { item ->
+                item.section
+            }.toList()
+        }
+
+    Column(
+        modifier.fillMaxSize()
+    ) {
+
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 12.dp,
+                    vertical = 8.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+
             Column {
-                Text("Vehicle Inspection", style = MaterialTheme.typography.headlineSmall)
-                Text("${inspection.items.count { it.status == "PASS" }} pass • ${inspection.items.count { it.status == "FAIL" }} fail • ${inspection.items.count { it.status == "UNSET" }} unchecked")
+
+                Text(
+                    "Vehicle Inspection",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+
+                Text(
+                    "${inspection.items.count { it.status == "PASS" }} pass • " +
+                            "${inspection.items.count { it.status == "FAIL" }} fail • " +
+                            "${inspection.items.count { it.status == "UNSET" }} unchecked"
+                )
             }
-            Button(onClick = onSave) { Text("Save") }
+
+            Button(
+                onClick = {
+                    onSave(inspection)
+                }
+            ) {
+                Text("Save")
+            }
         }
 
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(
+            Modifier.weight(1f)
+        ) {
+
             item {
+
                 OutlinedTextField(
-                    inspection.vehicle,
-                    { onChange(inspection.copy(vehicle = it)) },
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    label = { Text("Vehicle / plate") }
+                    value = inspection.vehicle,
+                    onValueChange = {
+                        onChange(
+                            inspection.copy(
+                                vehicle = it
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    label = {
+                        Text("Vehicle / plate")
+                    }
                 )
+
                 OutlinedTextField(
-                    if (inspection.odometer == 0.0) "" else inspection.odometer.toString(),
-                    { onChange(inspection.copy(odometer = it.toDoubleOrNull() ?: 0.0)) },
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    label = { Text("Inspection odometer") }
+                    value =
+                        if (inspection.odometer == 0.0) {
+                            ""
+                        } else {
+                            inspection.odometer.toString()
+                        },
+                    onValueChange = {
+                        onChange(
+                            inspection.copy(
+                                odometer =
+                                    it.toDoubleOrNull() ?: 0.0
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    label = {
+                        Text("Inspection odometer")
+                    }
                 )
+
                 Spacer(Modifier.height(8.dp))
             }
 
-            val sections = inspection.items.groupBy { it.section }
-            sections.forEach { (section, itemsInSection) ->
+            groupedSections.forEach { sectionEntry ->
+
+                val section = sectionEntry.first
+                val sectionItems = sectionEntry.second
+
                 item {
+
                     Text(
                         section,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(
+                            horizontal = 12.dp,
+                            vertical = 10.dp
+                        )
                     )
                 }
-                items(itemsInSection) { item ->
+
+                items(
+                    items = sectionItems,
+                    key = { inspectionItem: InspectionItem ->
+                        inspectionItem.id
+                    }
+                ) { inspectionItem: InspectionItem ->
+
                     InspectionRow(
-                        item = item,
-                        expanded = expanded == item.id,
-                        onExpand = { expanded = if (expanded == item.id) null else item.id },
-                        onChange = { updated ->
-                            onChange(inspection.copy(items = inspection.items.map { if (it.id == updated.id) updated else it }))
+                        item = inspectionItem,
+                        expanded = expanded == inspectionItem.id,
+
+                        onExpand = {
+                            expanded =
+                                if (expanded == inspectionItem.id) {
+                                    null
+                                } else {
+                                    inspectionItem.id
+                                }
                         },
+
+                        onChange = { updated: InspectionItem ->
+
+                            onChange(
+                                inspection.copy(
+                                    items = inspection.items.map { current ->
+                                        if (current.id == updated.id) {
+                                            updated
+                                        } else {
+                                            current
+                                        }
+                                    }
+                                )
+                            )
+                        },
+
                         context = context
                     )
                 }
             }
 
             item {
+
                 OutlinedTextField(
-                    inspection.overallNotes,
-                    { onChange(inspection.copy(overallNotes = it)) },
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    label = { Text("Overall inspection notes") },
+                    value = inspection.overallNotes,
+                    onValueChange = {
+                        onChange(
+                            inspection.copy(
+                                overallNotes = it
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    label = {
+                        Text("Overall inspection notes")
+                    },
                     minLines = 4
                 )
+
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -434,74 +909,253 @@ fun InspectionRow(
     onChange: (InspectionItem) -> Unit,
     context: Context
 ) {
-    var cameraFile by remember { mutableStateOf<File?>(null) }
 
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok && cameraFile != null) {
-            onChange(item.copy(photos = item.photos + cameraFile!!.absolutePath))
-        }
+    var cameraFile by remember {
+        mutableStateOf<File?>(null)
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            val file = File(context.filesDir, "photo_${UUID.randomUUID()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
-            }
-            onChange(item.copy(photos = item.photos + file.absolutePath))
-        }
-    }
+    val cameraLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.TakePicture()
+        ) { success ->
 
-    Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (item.status == "FAIL") Icons.Default.Warning else Icons.Default.CheckCircle,
-                    null
+            val file = cameraFile
+
+            if (success && file != null) {
+
+                onChange(
+                    item.copy(
+                        photos = item.photos + file.absolutePath
+                    )
                 )
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(item.title, style = MaterialTheme.typography.titleMedium)
-                    Text(item.detail, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+    val galleryLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.GetContent()
+        ) { uri: Uri? ->
+
+            if (uri != null) {
+
+                val file = File(
+                    context.filesDir,
+                    "photo_${UUID.randomUUID()}.jpg"
+                )
+
+                runCatching {
+
+                    context.contentResolver
+                        .openInputStream(uri)
+                        ?.use { input ->
+
+                            file.outputStream()
+                                .use { output ->
+
+                                    input.copyTo(output)
+                                }
+                        }
+
+                    onChange(
+                        item.copy(
+                            photos = item.photos + file.absolutePath
+                        )
+                    )
                 }
-                TextButton(onClick = onExpand) { Text(if (expanded) "Hide" else "Details") }
+            }
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = 8.dp,
+                vertical = 4.dp
+            )
+    ) {
+
+        Column(
+            Modifier.padding(12.dp)
+        ) {
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+
+                Icon(
+                    imageVector =
+                        if (item.status == "FAIL") {
+                            Icons.Default.Warning
+                        } else {
+                            Icons.Default.CheckCircle
+                        },
+                    contentDescription = null
+                )
+
+                Spacer(Modifier.width(8.dp))
+
+                Column(
+                    Modifier.weight(1f)
+                ) {
+
+                    Text(
+                        item.title,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        item.detail,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                TextButton(
+                    onClick = onExpand
+                ) {
+
+                    Text(
+                        if (expanded) {
+                            "Hide"
+                        } else {
+                            "Details"
+                        }
+                    )
+                }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(item.status == "PASS", { onChange(item.copy(status = "PASS")) }, label = { Text("PASS") })
-                FilterChip(item.status == "FAIL", { onChange(item.copy(status = "FAIL")) }, label = { Text("FAIL") })
-                FilterChip(item.status == "NA", { onChange(item.copy(status = "NA")) }, label = { Text("N/A") })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+
+                FilterChip(
+                    selected = item.status == "PASS",
+                    onClick = {
+                        onChange(
+                            item.copy(status = "PASS")
+                        )
+                    },
+                    label = {
+                        Text("PASS")
+                    }
+                )
+
+                FilterChip(
+                    selected = item.status == "FAIL",
+                    onClick = {
+                        onChange(
+                            item.copy(status = "FAIL")
+                        )
+                    },
+                    label = {
+                        Text("FAIL")
+                    }
+                )
+
+                FilterChip(
+                    selected = item.status == "NA",
+                    onClick = {
+                        onChange(
+                            item.copy(status = "NA")
+                        )
+                    },
+                    label = {
+                        Text("N/A")
+                    }
+                )
             }
 
             if (expanded) {
+
                 OutlinedTextField(
-                    item.notes,
-                    { onChange(item.copy(notes = it)) },
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    label = { Text("Inspection notes") },
+                    value = item.notes,
+                    onValueChange = {
+                        onChange(
+                            item.copy(
+                                notes = it
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    label = {
+                        Text("Inspection notes")
+                    },
                     minLines = 2
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    Button(onClick = {
-                        val file = File(context.filesDir, "photo_${UUID.randomUUID()}.jpg")
-                        cameraFile = file
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                        cameraLauncher.launch(uri)
-                    }) {
-                        Icon(Icons.Default.CameraAlt, null); Spacer(Modifier.width(5.dp)); Text("Camera")
+
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+
+                    Button(
+                        onClick = {
+
+                            val file = File(
+                                context.filesDir,
+                                "photo_${UUID.randomUUID()}.jpg"
+                            )
+
+                            cameraFile = file
+
+                            val uri =
+                                FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.provider",
+                                    file
+                                )
+
+                            cameraLauncher.launch(uri)
+                        }
+                    ) {
+
+                        Icon(
+                            Icons.Default.CameraAlt,
+                            null
+                        )
+
+                        Spacer(Modifier.width(5.dp))
+
+                        Text("Camera")
                     }
-                    OutlinedButton(onClick = { galleryLauncher.launch("image/*") }) {
-                        Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(5.dp)); Text("Gallery")
+
+                    OutlinedButton(
+                        onClick = {
+                            galleryLauncher.launch("image/*")
+                        }
+                    ) {
+
+                        Icon(
+                            Icons.Default.PhotoLibrary,
+                            null
+                        )
+
+                        Spacer(Modifier.width(5.dp))
+
+                        Text("Gallery")
                     }
                 }
 
                 if (item.photos.isNotEmpty()) {
-                    Text("Attached photos: ${item.photos.size}", modifier = Modifier.padding(top = 8.dp))
+
+                    Text(
+                        "Attached photos: ${item.photos.size}",
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+
                     item.photos.forEach { path ->
+
                         AsyncImage(
                             model = File(path),
                             contentDescription = "Inspection photo",
-                            modifier = Modifier.fillMaxWidth().height(160.dp).padding(vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .padding(vertical = 4.dp),
                             contentScale = ContentScale.Crop
                         )
                     }
@@ -510,3 +1164,4 @@ fun InspectionRow(
         }
     }
 }
+
