@@ -33,7 +33,7 @@ fun MotorlogSettings(
     modifier: Modifier = Modifier
 ) {
     var address by remember { mutableStateOf(store.motorlogAddress) }
-    var token by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf(store.motorlogToken()) }
     var workspace by remember { mutableStateOf<JSONObject?>(null) }
     var vehicle by remember { mutableStateOf<JSONObject?>(null) }
     var record by remember { mutableStateOf<MotorlogRecord?>(null) }
@@ -41,7 +41,7 @@ fun MotorlogSettings(
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val records = remember(trips, inspections) {
-        trips.map { MotorlogRecord("Trip · ${it.date} · ${it.purpose}", trip = it) } +
+        trips.map { MotorlogRecord("Trip · ${it.date} · ${it.route.ifBlank { it.purpose }}", trip = it) } +
             inspections.map { MotorlogRecord("Inspection · ${it.date} · ${it.vehicle}", inspection = it) }
     }
 
@@ -76,7 +76,12 @@ fun MotorlogSettings(
         Text("Send to Motorlog2", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(
             value = address,
-            onValueChange = { address = it; workspace = null; vehicle = null },
+            onValueChange = {
+                if (address == store.motorlogAddress && it != address) token = ""
+                address = it
+                workspace = null
+                vehicle = null
+            },
             label = { Text("Motorlog site address") },
             enabled = !busy,
             singleLine = true,
@@ -85,18 +90,21 @@ fun MotorlogSettings(
         OutlinedTextField(
             value = token,
             onValueChange = { token = it; workspace = null; vehicle = null },
-            label = { Text("Motorlog API token") },
+            label = { Text("Motorlog API key") },
             enabled = !busy,
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
-        Text("Generate a token in Motorlog Settings. Use USB port forwarding for 127.0.0.1, or 10.0.2.2 in the emulator.")
+        Text("On the Motorlog site, go to Settings → Generate API token and paste the key here. Use USB port forwarding for 127.0.0.1, or 10.0.2.2 in the emulator.")
         OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = {
             runRequest {
                 val client = MotorlogClient(address, token.trim())
-                workspace = withContext(Dispatchers.IO) { client.workspace() }
-                store.motorlogAddress = address.trim()
+                workspace = withContext(Dispatchers.IO) {
+                    val connected = client.workspace()
+                    store.saveMotorlogConnection(address.trim(), token.trim())
+                    connected
+                }
                 val vehicles = workspace?.optJSONArray("vehicles")
                 status = if (vehicles == null || vehicles.length() == 0) {
                     "Connected. Add a vehicle in Motorlog before sending a record."
@@ -105,6 +113,13 @@ fun MotorlogSettings(
                 }
             }
         }) { Text("Connect") }
+        TextButton(enabled = !busy, onClick = {
+            store.forgetMotorlogToken()
+            token = ""
+            workspace = null
+            vehicle = null
+            status = "Saved API key removed."
+        }) { Text("Forget saved API key") }
 
         val connected = workspace
         if (connected != null) {

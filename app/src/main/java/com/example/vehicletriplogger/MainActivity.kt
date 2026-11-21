@@ -28,6 +28,13 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -51,8 +58,13 @@ data class Trip(
     val purpose: String = "",
     val startOdometer: Double = 0.0,
     val endOdometer: Double = 0.0,
-    val notes: String = ""
+    val notes: String = "",
+    val startLocation: String = "",
+    val endLocation: String = ""
 ) {
+    val route: String
+        get() = if (startLocation.isNotBlank() && endLocation.isNotBlank()) "$startLocation > $endLocation" else ""
+
     val miles: Double
         get() = (endOdometer - startOdometer).coerceAtLeast(0.0)
 }
@@ -212,9 +224,22 @@ class Store(private val context: Context) {
             ?: AppTheme.System
         set(value) { prefs.edit().putString("theme", value.name).apply() }
 
-    var motorlogAddress: String
+    val motorlogAddress: String
         get() = prefs.getString("motorlog_address", null) ?: "http://127.0.0.1/motorlog2/"
-        set(value) { prefs.edit().putString("motorlog_address", value).apply() }
+
+    fun motorlogToken(): String = prefs.getString("motorlog_encrypted_key", null)?.let {
+        runCatching { MotorlogCredential.decrypt(it) }.getOrDefault("")
+    }.orEmpty()
+
+    fun saveMotorlogConnection(address: String, token: String) {
+        val encrypted = MotorlogCredential.encrypt(token)
+        check(prefs.edit().putString("motorlog_address", address)
+            .putString("motorlog_encrypted_key", encrypted).commit()) { "Could not save the Motorlog API key." }
+    }
+
+    fun forgetMotorlogToken() {
+        prefs.edit().remove("motorlog_encrypted_key").apply()
+    }
 
     fun trips(): List<Trip> =
         runCatching {
@@ -249,7 +274,29 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            VehicleTripLoggerApp()
+            var ready by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!ready) {
+                    delay(3_000)
+                    ready = true
+                }
+            }
+            if (ready) {
+                VehicleTripLoggerApp()
+            } else {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF10243A)) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Image(painterResource(R.drawable.trip_logger_logo), null, Modifier.size(136.dp))
+                        Text("Vehicle Trip Logger", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(24.dp))
+                        CircularProgressIndicator(color = Color(0xFF61E2C2))
+                    }
+                }
+            }
         }
     }
 }
@@ -512,143 +559,172 @@ fun TripScreen(
 
     var driver by remember { mutableStateOf("") }
     var purpose by remember { mutableStateOf("") }
-    var start by remember { mutableStateOf("") }
+    val previous = trips.firstOrNull()
+    var origin by rememberSaveable(previous?.id) { mutableStateOf(previous?.endLocation.orEmpty()) }
+    var destination by rememberSaveable(previous?.id) { mutableStateOf("") }
+    var start by rememberSaveable(previous?.id) { mutableStateOf(previous?.endOdometer?.toString().orEmpty()) }
     var end by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
-    Column(
+    val startValue = start.trim().toDoubleOrNull()
+    val endValue = end.trim().toDoubleOrNull()
+    val validStart = startValue != null && startValue.isFinite() && startValue >= 0
+    val validEnd = endValue != null && endValue.isFinite() && endValue >= 0 &&
+        (startValue == null || endValue >= startValue)
+
+    LazyColumn(
         modifier
             .fillMaxSize()
             .padding(16.dp)
     ) {
 
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-
-            Text(
-                "Trip Logger",
-                style = MaterialTheme.typography.headlineMedium
-            )
-
-            Icon(
-                Icons.Default.DirectionsCar,
-                null
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = driver,
-            onValueChange = { driver = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Driver") }
-        )
-
-        OutlinedTextField(
-            value = purpose,
-            onValueChange = { purpose = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Trip purpose") }
-        )
-
-        OutlinedTextField(
-            value = start,
-            onValueChange = { start = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Start odometer") }
-        )
-
-        OutlinedTextField(
-            value = end,
-            onValueChange = { end = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("End odometer") }
-        )
-
-        OutlinedTextField(
-            value = notes,
-            onValueChange = { notes = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Notes") }
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Button(
-            onClick = {
-
-                val startValue =
-                    start.toDoubleOrNull() ?: 0.0
-
-                val endValue =
-                    end.toDoubleOrNull() ?: startValue
-
-                onSave(
-                    Trip(
-                        driver = driver,
-                        purpose = purpose,
-                        startOdometer = startValue,
-                        endOdometer = endValue,
-                        notes = notes
-                    )
-                )
-
-                driver = ""
-                purpose = ""
-                start = ""
-                end = ""
-                notes = ""
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-
-            Icon(
-                Icons.Default.Save,
-                null
-            )
-
-            Spacer(Modifier.width(8.dp))
-
-            Text("Save Trip")
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        LazyColumn(
-            Modifier.weight(1f)
-        ) {
-
-            items(
-                items = trips,
-                key = { trip: Trip -> trip.id }
-            ) { trip: Trip ->
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+        item {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
 
-                    Column(
-                        Modifier.padding(14.dp)
-                    ) {
+                    Text(
+                        "Trip Logger",
+                        style = MaterialTheme.typography.headlineMedium
+                    )
 
-                        Text(
-                            "${trip.date} • ${"%.1f".format(trip.miles)} mi",
-                            style = MaterialTheme.typography.titleMedium
+                    Icon(
+                        Icons.Default.DirectionsCar,
+                        null
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = driver,
+                    onValueChange = { driver = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Driver") }
+                )
+
+                OutlinedTextField(
+                    value = purpose,
+                    onValueChange = { purpose = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Trip purpose") }
+                )
+
+                OutlinedTextField(
+                    value = origin,
+                    onValueChange = { origin = it.take(98) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Where did the trip start?") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = destination,
+                    onValueChange = { destination = it.take(98) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Where did the trip end?") },
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = start,
+                    onValueChange = { start = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Start odometer (mi)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = start.isNotBlank() && !validStart
+                )
+
+                OutlinedTextField(
+                    value = end,
+                    onValueChange = { end = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("End odometer (mi)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = end.isNotBlank() && !validEnd,
+                    supportingText = {
+                        if (end.isNotBlank() && !validEnd) Text("Enter a reading at or above the starting mileage.")
+                    }
+                )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Notes") }
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Button(
+                    enabled = validStart && validEnd && origin.isNotBlank() && destination.isNotBlank(),
+                    onClick = {
+                        onSave(
+                            Trip(
+                                driver = driver,
+                                purpose = purpose,
+                                startOdometer = checkNotNull(startValue),
+                                endOdometer = checkNotNull(endValue),
+                                notes = notes,
+                                startLocation = origin.trim(),
+                                endLocation = destination.trim()
+                            )
                         )
 
-                        Text(
-                            "${trip.driver.ifBlank { "No driver" }} • " +
-                                    trip.purpose.ifBlank { "No purpose" }
-                        )
+                        driver = ""
+                        purpose = ""
+                        end = ""
+                        notes = ""
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
 
-                        if (trip.notes.isNotBlank()) {
-                            Text(trip.notes)
-                        }
+                    Icon(
+                        Icons.Default.Save,
+                        null
+                    )
+
+                    Spacer(Modifier.width(8.dp))
+
+                    Text("Save Trip")
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+            }
+        }
+        items(
+            items = trips,
+            key = { trip: Trip -> trip.id }
+        ) { trip: Trip ->
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+            ) {
+
+                Column(
+                    Modifier.padding(14.dp)
+                ) {
+
+                    Text(
+                        "${trip.date} • ${"%.1f".format(trip.miles)} mi",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        "${trip.driver.ifBlank { "No driver" }} • " +
+                                trip.purpose.ifBlank { "No purpose" }
+                    )
+
+                    if (trip.route.isNotBlank()) {
+                        Text(trip.route, style = MaterialTheme.typography.titleMedium)
+                    }
+
+                    if (trip.notes.isNotBlank()) {
+                        Text(trip.notes)
                     }
                 }
             }

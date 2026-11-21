@@ -30,15 +30,18 @@ internal class MotorlogClient(address: String, private val token: String) {
                 it.optInt("active") == 1 && it.optString("name").equals(trip.driver.trim(), ignoreCase = true)
             }?.getInt("id")
         }
-        val notes = listOf(if (driverId == null && trip.driver.isNotBlank()) "Driver: ${trip.driver}" else "", trip.notes)
-            .filter(String::isNotBlank).joinToString("\n")
+        val notes = listOf(
+            if (driverId == null && trip.driver.isNotBlank()) "Driver: ${trip.driver}" else "",
+            if (trip.route.isNotBlank() && trip.purpose.isNotBlank()) "Trip purpose: ${trip.purpose}" else "",
+            trip.notes
+        ).filter(String::isNotBlank).joinToString("\n")
         save("trip", "create", trip.id, JSONObject()
             .put("vehicle_id", vehicle.getInt("id"))
             .put("driver_id", driverId ?: JSONObject.NULL)
             .put("trip_date", trip.date.take(10))
             .put("start_odometer", odometer(trip.startOdometer, workspace))
             .put("end_odometer", odometer(trip.endOdometer, workspace))
-            .put("purpose", trip.purpose.ifBlank { "Unspecified" })
+            .put("purpose", trip.route.ifBlank { trip.purpose.ifBlank { "Unspecified" } })
             .put("notes", notes))
     }
 

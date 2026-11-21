@@ -11,7 +11,7 @@ See `GITHUB_BUILD.md` for GitHub Actions APK build instructions.
 Open the gear icon in the Android app to choose **System**, **Light**, or **Dark**.
 
 1. In Motorlog2, add the target vehicle and generate an API token under **Settings**.
-2. In the Android app, open the gear icon and enter the site address and token. The app saves the address and keeps the token only while that screen is open.
+2. In the Android app, open the gear icon, enter the site address and API key, and tap **Connect**. After a successful connection, the app saves the address and encrypts the key on the device. Use **Forget saved API key** to remove it.
 3. Connect, select a Motorlog vehicle and a saved record, then tap **Send selected record**. Trips appear under **Trips**. Inspections appear as drafts under **Inspections**, with results, notes, and photos attached to their matching questions. Review the Motorlog checklist before submitting the draft.
 
 The default address is `http://127.0.0.1/motorlog2/`. For a USB-connected Android phone with USB debugging enabled, run this on the PC running XAMPP, using the XAMPP HTTP port if it differs from 80.
