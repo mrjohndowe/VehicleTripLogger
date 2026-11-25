@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
@@ -308,10 +309,15 @@ fun VehicleTripLoggerApp() {
     val context = LocalContext.current
     val store = remember { Store(context) }
 
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     var trips by remember { mutableStateOf(store.trips()) }
     var inspections by remember { mutableStateOf(store.inspections()) }
-    var editingInspection by remember {
+    var editingInspection by rememberSaveable(
+        stateSaver = Saver<Inspection?, String>(
+            save = { inspection -> inspection?.let { Json.encodeToString(it) } },
+            restore = { Json.decodeFromString<Inspection>(it) }
+        )
+    ) {
         mutableStateOf<Inspection?>(null)
     }
 
@@ -833,7 +839,7 @@ fun InspectionScreen(
     modifier: Modifier
 ) {
 
-    var expanded by remember {
+    var expanded by rememberSaveable(inspection.id) {
         mutableStateOf<String?>(null)
     }
 
@@ -1025,26 +1031,18 @@ fun InspectionRow(
     context: Context
 ) {
 
-    var cameraFile by remember {
-        mutableStateOf<File?>(null)
-    }
-
-    val cameraLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.TakePicture()
-        ) { success ->
-
-            val file = cameraFile
-
-            if (success && file != null) {
-
-                onChange(
-                    item.copy(
-                        photos = item.photos + file.absolutePath
-                    )
-                )
-            }
+    var cameraPath by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = cameraPath?.let { File(it) }
+        cameraPath = null
+        if (success && file != null && file.length() > 0) {
+            onChange(item.copy(photos = item.photos + file.absolutePath))
+        } else {
+            file?.delete()
+            if (success) cameraError = "The camera returned no photo. Try again or use Gallery."
         }
+    }
 
     val galleryLauncher =
         rememberLauncherForActivityResult(
@@ -1207,23 +1205,19 @@ fun InspectionRow(
                 ) {
 
                     Button(
+                        enabled = cameraPath == null,
                         onClick = {
-
-                            val file = File(
-                                context.filesDir,
-                                "photo_${UUID.randomUUID()}.jpg"
-                            )
-
-                            cameraFile = file
-
-                            val uri =
-                                FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.provider",
-                                    file
-                                )
-
-                            cameraLauncher.launch(uri)
+                            val file = File(context.filesDir, "photo_${UUID.randomUUID()}.jpg")
+                            cameraError = null
+                            try {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                cameraPath = file.absolutePath
+                                cameraLauncher.launch(uri)
+                            } catch (_: RuntimeException) {
+                                cameraPath = null
+                                file.delete()
+                                cameraError = "Could not open the camera. Try again or use Gallery."
+                            }
                         }
                     ) {
 
@@ -1253,6 +1247,8 @@ fun InspectionRow(
                         Text("Gallery")
                     }
                 }
+
+                cameraError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
                 if (item.photos.isNotEmpty()) {
 
