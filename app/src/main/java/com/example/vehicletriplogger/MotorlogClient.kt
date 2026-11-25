@@ -27,7 +27,11 @@ internal class MotorlogClient(address: String, private val token: String) {
     fun sendTrip(trip: Trip, vehicle: JSONObject, workspace: JSONObject) {
         val driverId = workspace.optJSONArray("drivers")?.let { drivers ->
             (0 until drivers.length()).map(drivers::getJSONObject).singleOrNull {
-                it.optInt("active") == 1 && it.optString("name").equals(trip.driver.trim(), ignoreCase = true)
+                it.optInt("active") == 1 && if (trip.motorlogDriverId != null && trip.motorlogSite == motorlogSite(base.toString())) {
+                    it.optInt("id") == trip.motorlogDriverId
+                } else {
+                    it.optString("name").equals(trip.driver.trim(), ignoreCase = true)
+                }
             }?.getInt("id")
         }
         val notes = listOf(

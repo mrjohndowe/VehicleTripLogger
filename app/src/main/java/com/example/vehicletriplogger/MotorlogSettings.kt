@@ -28,6 +28,7 @@ fun MotorlogSettings(
     theme: AppTheme,
     onThemeChange: (AppTheme) -> Unit,
     store: Store,
+    onDirectoryChange: (MotorlogDirectory) -> Unit,
     trips: List<Trip>,
     inspections: List<Inspection>,
     modifier: Modifier = Modifier
@@ -105,16 +106,29 @@ fun MotorlogSettings(
                     store.saveMotorlogConnection(address.trim(), token.trim())
                     connected
                 }
-                val vehicles = workspace?.optJSONArray("vehicles")
-                status = if (vehicles == null || vehicles.length() == 0) {
-                    "Connected. Add a vehicle in Motorlog before sending a record."
+                val connected = checkNotNull(workspace)
+                val vehicles = connected.getJSONArray("vehicles")
+                val drivers = connected.getJSONArray("drivers")
+                val directory = MotorlogDirectory(
+                    site = motorlogSite(address),
+                    drivers = (0 until drivers.length()).map(drivers::getJSONObject)
+                        .filter { it.optInt("active") == 1 }
+                        .map { MotorlogChoice(it.getInt("id"), it.getString("name")) },
+                    vehicles = (0 until vehicles.length()).map(vehicles::getJSONObject)
+                        .map { MotorlogChoice(it.getInt("id"), motorlogVehicleName(it)) }
+                )
+                onDirectoryChange(directory)
+                vehicle = null
+                status = if (directory.vehicles.isEmpty()) {
+                    "Synced ${directory.drivers.size} drivers. Add a vehicle in Motorlog before sending a record."
                 } else {
-                    "Connected to Motorlog."
+                    "Synced ${directory.drivers.size} drivers and ${directory.vehicles.size} vehicles."
                 }
             }
-        }) { Text("Connect") }
+        }) { Text("Sync drivers and vehicles") }
         TextButton(enabled = !busy, onClick = {
             store.forgetMotorlogToken()
+            onDirectoryChange(MotorlogDirectory())
             token = ""
             workspace = null
             vehicle = null
@@ -123,19 +137,31 @@ fun MotorlogSettings(
 
         val connected = workspace
         if (connected != null) {
-            val vehicles = connected.optJSONArray("vehicles")
-            if (vehicles != null && vehicles.length() > 0) {
-                val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
-                MotorlogPicker("Choose vehicle", vehicle, choices, ::motorlogVehicleName, !busy) { vehicle = it }
-            }
+            val vehicles = connected.getJSONArray("vehicles")
+            val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
             if (records.isEmpty()) {
                 Text("Save a trip or inspection to send it.")
             } else {
-                MotorlogPicker("Choose saved record", record, records, { it.label }, !busy) { record = it }
+                MotorlogPicker("Choose saved record", record, records, { it.label }, !busy) {
+                    record = it
+                    vehicle = null
+                }
             }
 
-            val selectedVehicle = vehicle
             val selectedRecord = record
+            val savedTrip = selectedRecord?.trip
+            val savedVehicleId = savedTrip?.motorlogVehicleId
+            val selectedVehicle = if (savedVehicleId == null) {
+                if (choices.isNotEmpty()) {
+                    MotorlogPicker("Choose vehicle", vehicle, choices, ::motorlogVehicleName, !busy) { vehicle = it }
+                }
+                vehicle
+            } else {
+                choices.firstOrNull { savedTrip?.motorlogSite == motorlogSite(address) && it.getInt("id") == savedVehicleId }
+                    .also { matched ->
+                        Text(matched?.let(::motorlogVehicleName) ?: "This trip belongs to a vehicle unavailable on this Motorlog site.")
+                    }
+            }
             Button(enabled = !busy && selectedVehicle != null && selectedRecord != null, onClick = {
                 if (selectedVehicle != null && selectedRecord != null) {
                     runRequest {
@@ -162,7 +188,7 @@ private fun motorlogVehicleName(vehicle: JSONObject): String {
 }
 
 @Composable
-private fun <T> MotorlogPicker(
+internal fun <T> MotorlogPicker(
     placeholder: String,
     selected: T?,
     options: List<T>,

@@ -61,7 +61,11 @@ data class Trip(
     val endOdometer: Double = 0.0,
     val notes: String = "",
     val startLocation: String = "",
-    val endLocation: String = ""
+    val endLocation: String = "",
+    val motorlogVehicleId: Int? = null,
+    val motorlogDriverId: Int? = null,
+    val motorlogSite: String = "",
+    val vehicleName: String = ""
 ) {
     val route: String
         get() = if (startLocation.isNotBlank() && endLocation.isNotBlank()) "$startLocation > $endLocation" else ""
@@ -242,6 +246,14 @@ class Store(private val context: Context) {
         prefs.edit().remove("motorlog_encrypted_key").apply()
     }
 
+    fun motorlogDirectory(): MotorlogDirectory = runCatching {
+        json.decodeFromString<MotorlogDirectory>(prefs.getString("motorlog_directory", null).orEmpty())
+    }.getOrDefault(MotorlogDirectory())
+
+    fun saveMotorlogDirectory(directory: MotorlogDirectory) {
+        prefs.edit().putString("motorlog_directory", json.encodeToString(directory)).apply()
+    }
+
     fun trips(): List<Trip> =
         runCatching {
             json.decodeFromString<List<Trip>>(
@@ -310,6 +322,7 @@ fun VehicleTripLoggerApp() {
     val store = remember { Store(context) }
 
     var tab by rememberSaveable { mutableStateOf(0) }
+    var directory by remember { mutableStateOf(store.motorlogDirectory()) }
     var trips by remember { mutableStateOf(store.trips()) }
     var inspections by remember { mutableStateOf(store.inspections()) }
     var editingInspection by rememberSaveable(
@@ -422,6 +435,11 @@ fun VehicleTripLoggerApp() {
 
                     1 -> TripScreen(
                         trips = trips,
+                        directory = directory,
+                        onDelete = { id ->
+                            trips = trips.filterNot { it.id == id }
+                            store.saveTrips(trips)
+                        },
                         onSave = { trip ->
                             trips = listOf(trip) + trips
                             store.saveTrips(trips)
@@ -444,6 +462,10 @@ fun VehicleTripLoggerApp() {
                         theme = theme,
                         onThemeChange = { theme = it; store.theme = it },
                         store = store,
+                        onDirectoryChange = { updated ->
+                            store.saveMotorlogDirectory(updated)
+                            directory = updated
+                        },
                         trips = trips,
                         inspections = inspections,
                         modifier = Modifier.padding(pad)
@@ -559,16 +581,26 @@ fun StatCard(
 @Composable
 fun TripScreen(
     trips: List<Trip>,
+    directory: MotorlogDirectory,
+    onDelete: (String) -> Unit,
     onSave: (Trip) -> Unit,
     modifier: Modifier
 ) {
 
-    var driver by remember { mutableStateOf("") }
+    var driver by rememberSaveable { mutableStateOf("") }
+    var driverId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
+    var vehicleId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
+    var deletingTrip by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedDriver = directory.drivers.firstOrNull { it.id == driverId }
+    val selectedVehicle = directory.vehicles.firstOrNull { it.id == vehicleId }
     var purpose by remember { mutableStateOf("") }
-    val previous = trips.firstOrNull()
-    var origin by rememberSaveable(previous?.id) { mutableStateOf(previous?.endLocation.orEmpty()) }
-    var destination by rememberSaveable(previous?.id) { mutableStateOf("") }
-    var start by rememberSaveable(previous?.id) { mutableStateOf(previous?.endOdometer?.toString().orEmpty()) }
+    val previous = trips.firstOrNull {
+        if (selectedVehicle == null) it.motorlogVehicleId == null
+        else it.motorlogVehicleId == selectedVehicle.id && it.motorlogSite == directory.site
+    }
+    var origin by rememberSaveable(vehicleId, previous?.id) { mutableStateOf(previous?.endLocation.orEmpty()) }
+    var destination by rememberSaveable(vehicleId, previous?.id) { mutableStateOf("") }
+    var start by rememberSaveable(vehicleId, previous?.id) { mutableStateOf(previous?.endOdometer?.toString().orEmpty()) }
     var end by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
@@ -577,6 +609,23 @@ fun TripScreen(
     val validStart = startValue != null && startValue.isFinite() && startValue >= 0
     val validEnd = endValue != null && endValue.isFinite() && endValue >= 0 &&
         (startValue == null || endValue >= startValue)
+
+    deletingTrip?.let { id ->
+        AlertDialog(
+            onDismissRequest = { deletingTrip = null },
+            title = { Text("Delete trip?") },
+            text = { Text("This removes the trip from this phone. Copies already sent to Motorlog stay there.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDelete(id)
+                    deletingTrip = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingTrip = null }) { Text("Cancel") }
+            }
+        )
+    }
 
     LazyColumn(
         modifier
@@ -604,9 +653,21 @@ fun TripScreen(
 
                 Spacer(Modifier.height(10.dp))
 
+                if (directory.vehicles.isNotEmpty()) {
+                    MotorlogPicker("Choose vehicle", selectedVehicle, directory.vehicles, { it.label }, true) {
+                        vehicleId = it.id
+                        end = ""
+                    }
+                }
+                if (directory.drivers.isNotEmpty()) {
+                    MotorlogPicker("Choose driver", selectedDriver, directory.drivers, { it.label }, true) {
+                        driverId = it.id
+                        driver = it.label
+                    }
+                }
                 OutlinedTextField(
                     value = driver,
-                    onValueChange = { driver = it },
+                    onValueChange = { driver = it; driverId = null },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Driver") }
                 )
@@ -664,7 +725,8 @@ fun TripScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Button(
-                    enabled = validStart && validEnd && origin.isNotBlank() && destination.isNotBlank(),
+                    enabled = validStart && validEnd && origin.isNotBlank() && destination.isNotBlank() &&
+                        (directory.vehicles.isEmpty() || selectedVehicle != null),
                     onClick = {
                         onSave(
                             Trip(
@@ -674,11 +736,16 @@ fun TripScreen(
                                 endOdometer = checkNotNull(endValue),
                                 notes = notes,
                                 startLocation = origin.trim(),
-                                endLocation = destination.trim()
+                                endLocation = destination.trim(),
+                                motorlogVehicleId = selectedVehicle?.id,
+                                motorlogDriverId = selectedDriver?.id,
+                                motorlogSite = directory.site,
+                                vehicleName = selectedVehicle?.label.orEmpty()
                             )
                         )
 
                         driver = ""
+                        driverId = null
                         purpose = ""
                         end = ""
                         notes = ""
@@ -724,6 +791,9 @@ fun TripScreen(
                         "${trip.driver.ifBlank { "No driver" }} • " +
                                 trip.purpose.ifBlank { "No purpose" }
                     )
+
+                    if (trip.vehicleName.isNotBlank()) Text(trip.vehicleName)
+                    TextButton(onClick = { deletingTrip = trip.id }) { Text("Delete trip") }
 
                     if (trip.route.isNotBlank()) {
                         Text(trip.route, style = MaterialTheme.typography.titleMedium)
