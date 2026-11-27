@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -441,7 +443,11 @@ fun VehicleTripLoggerApp() {
                             store.saveTrips(trips)
                         },
                         onSave = { trip ->
-                            trips = listOf(trip) + trips
+                            trips = if (trips.any { it.id == trip.id }) {
+                                trips.map { if (it.id == trip.id) trip else it }
+                            } else {
+                                listOf(trip) + trips
+                            }
                             store.saveTrips(trips)
                         },
                         modifier = Modifier.padding(pad)
@@ -590,6 +596,20 @@ fun TripScreen(
     var driver by rememberSaveable { mutableStateOf("") }
     var driverId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
     var vehicleId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var openTripId by rememberSaveable { mutableStateOf<String?>(null) }
+    trips.firstOrNull { it.id == openTripId }?.let { trip ->
+        SavedTripDialog(
+            trip = trip,
+            directory = directory,
+            onDismiss = { openTripId = null },
+            onSave = {
+                onSave(it)
+                openTripId = null
+            }
+        )
+    }
     var deletingTrip by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedDriver = directory.drivers.firstOrNull { it.id == driverId }
     val selectedVehicle = directory.vehicles.firstOrNull { it.id == vehicleId }
@@ -598,9 +618,9 @@ fun TripScreen(
         if (selectedVehicle == null) it.motorlogVehicleId == null
         else it.motorlogVehicleId == selectedVehicle.id && it.motorlogSite == directory.site
     }
-    var origin by rememberSaveable(vehicleId, previous?.id) { mutableStateOf(previous?.endLocation.orEmpty()) }
+    var origin by rememberSaveable(vehicleId, previous?.id, previous?.endLocation) { mutableStateOf(previous?.endLocation.orEmpty()) }
     var destination by rememberSaveable(vehicleId, previous?.id) { mutableStateOf("") }
-    var start by rememberSaveable(vehicleId, previous?.id) { mutableStateOf(previous?.endOdometer?.toString().orEmpty()) }
+    var start by rememberSaveable(vehicleId, previous?.id, previous?.endOdometer) { mutableStateOf(previous?.endOdometer?.toString().orEmpty()) }
     var end by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
@@ -628,9 +648,8 @@ fun TripScreen(
     }
 
     LazyColumn(
-        modifier
-            .fillMaxSize()
-            .padding(16.dp)
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        state = listState
     ) {
 
         item {
@@ -651,6 +670,9 @@ fun TripScreen(
                     )
                 }
 
+                TextButton(onClick = { scope.launch { listState.animateScrollToItem(1) } }) {
+                    Text("View previous trips")
+                }
                 Spacer(Modifier.height(10.dp))
 
                 if (directory.vehicles.isNotEmpty()) {
@@ -767,12 +789,17 @@ fun TripScreen(
 
             }
         }
+        item {
+            Text("Trip history", style = MaterialTheme.typography.headlineSmall)
+            if (trips.isEmpty()) Text("No saved trips yet.")
+        }
         items(
             items = trips,
             key = { trip: Trip -> trip.id }
         ) { trip: Trip ->
 
             Card(
+                onClick = { openTripId = trip.id },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
@@ -793,7 +820,10 @@ fun TripScreen(
                     )
 
                     if (trip.vehicleName.isNotBlank()) Text(trip.vehicleName)
-                    TextButton(onClick = { deletingTrip = trip.id }) { Text("Delete trip") }
+                    Row {
+                        TextButton(onClick = { openTripId = trip.id }) { Text("View or edit") }
+                        TextButton(onClick = { deletingTrip = trip.id }) { Text("Delete trip") }
+                    }
 
                     if (trip.route.isNotBlank()) {
                         Text(trip.route, style = MaterialTheme.typography.titleMedium)
