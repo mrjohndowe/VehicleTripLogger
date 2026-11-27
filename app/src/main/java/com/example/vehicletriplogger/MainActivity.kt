@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
@@ -256,6 +257,14 @@ class Store(private val context: Context) {
         prefs.edit().putString("motorlog_directory", json.encodeToString(directory)).apply()
     }
 
+    fun fuelEntries(): List<FuelEntry> = runCatching {
+        json.decodeFromString<List<FuelEntry>>(prefs.getString("fuel_entries", "[]") ?: "[]")
+    }.getOrDefault(emptyList())
+
+    fun saveFuelEntries(entries: List<FuelEntry>) {
+        prefs.edit().putString("fuel_entries", json.encodeToString(entries)).apply()
+    }
+
     fun trips(): List<Trip> =
         runCatching {
             json.decodeFromString<List<Trip>>(
@@ -325,6 +334,7 @@ fun VehicleTripLoggerApp() {
 
     var tab by rememberSaveable { mutableStateOf(0) }
     var directory by remember { mutableStateOf(store.motorlogDirectory()) }
+    var fuel by remember { mutableStateOf(store.fuelEntries()) }
     var trips by remember { mutableStateOf(store.trips()) }
     var inspections by remember { mutableStateOf(store.inspections()) }
     var editingInspection by rememberSaveable(
@@ -390,6 +400,13 @@ fun VehicleTripLoggerApp() {
                     )
 
                     NavigationBarItem(
+                        selected = tab == 4,
+                        onClick = { tab = 4 },
+                        icon = { Icon(Icons.Default.LocalGasStation, null) },
+                        label = { Text("Fuel") }
+                    )
+
+                    NavigationBarItem(
                         selected = tab == 2,
                         onClick = { tab = 2 },
                         icon = {
@@ -404,7 +421,7 @@ fun VehicleTripLoggerApp() {
 
         ) { pad ->
 
-            if (editingInspection != null && tab != 3) {
+            if (editingInspection != null && tab == 2) {
 
                 InspectionScreen(
                     inspection = editingInspection!!,
@@ -429,9 +446,12 @@ fun VehicleTripLoggerApp() {
 
                 when (tab) {
 
-                    0 -> HomeScreen(
+                    0 -> VehicleDashboard(
                         trips = trips,
                         inspections = inspections,
+                        fuel = fuel,
+                        onTrips = { tab = 1 },
+                        onFuel = { tab = 4 },
                         modifier = Modifier.padding(pad)
                     )
 
@@ -464,6 +484,20 @@ fun VehicleTripLoggerApp() {
                         modifier = Modifier.padding(pad)
                     )
 
+                    4 -> FuelScreen(
+                        entries = fuel,
+                        directory = directory,
+                        onSave = { entry ->
+                            fuel = listOf(entry) + fuel.filterNot { it.id == entry.id }
+                            store.saveFuelEntries(fuel)
+                        },
+                        onDelete = { id ->
+                            fuel = fuel.filterNot { it.id == id }
+                            store.saveFuelEntries(fuel)
+                        },
+                        modifier = Modifier.padding(pad)
+                    )
+
                     3 -> MotorlogSettings(
                         theme = theme,
                         onThemeChange = { theme = it; store.theme = it },
@@ -478,108 +512,6 @@ fun VehicleTripLoggerApp() {
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun HomeScreen(
-    trips: List<Trip>,
-    inspections: List<Inspection>,
-    modifier: Modifier
-) {
-
-    val totalMiles = trips.sumOf { trip ->
-        trip.miles
-    }
-
-    val failures = inspections.sumOf { inspection ->
-        inspection.items.count { item ->
-            item.status == "FAIL"
-        }
-    }
-
-    Column(
-        modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-
-        Text(
-            "Dashboard",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        StatCard(
-            "Trips logged",
-            trips.size.toString()
-        )
-
-        StatCard(
-            "Miles logged",
-            "%.1f".format(totalMiles)
-        )
-
-        StatCard(
-            "Inspections",
-            inspections.size.toString()
-        )
-
-        StatCard(
-            "Open inspection failures",
-            failures.toString()
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        Card {
-
-            Column(
-                Modifier.padding(16.dp)
-            ) {
-
-                Text(
-                    "Safety note",
-                    style = MaterialTheme.typography.titleMedium
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    "A failed safety item should be reviewed before the vehicle is placed into service. " +
-                            "This app is a recordkeeping tool, not a substitute for a qualified mechanical inspection."
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun StatCard(
-    label: String,
-    value: String
-) {
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp)
-    ) {
-
-        Row(
-            modifier = Modifier.padding(18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-
-            Text(label)
-
-            Text(
-                value,
-                style = MaterialTheme.typography.titleLarge
-            )
         }
     }
 }
