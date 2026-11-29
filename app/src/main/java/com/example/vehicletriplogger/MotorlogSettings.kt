@@ -21,7 +21,16 @@ import org.json.JSONObject
 
 enum class AppTheme { System, Light, Dark }
 
-private data class MotorlogRecord(val label: String, val trip: Trip? = null, val inspection: Inspection? = null)
+private data class MotorlogRecord(
+    val id: String,
+    val label: String,
+    val trip: Trip? = null,
+    val inspection: Inspection? = null,
+    val fuel: FuelEntry? = null
+) {
+    val vehicleId get() = trip?.motorlogVehicleId ?: fuel?.vehicleId
+    val site get() = trip?.motorlogSite ?: fuel?.site
+}
 
 @Composable
 fun MotorlogSettings(
@@ -31,6 +40,9 @@ fun MotorlogSettings(
     onDirectoryChange: (MotorlogDirectory) -> Unit,
     trips: List<Trip>,
     inspections: List<Inspection>,
+    fuel: List<FuelEntry>,
+    sentLogs: Set<String>,
+    onSent: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var address by remember { mutableStateOf(store.motorlogAddress) }
@@ -41,9 +53,10 @@ fun MotorlogSettings(
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val records = remember(trips, inspections) {
-        trips.map { MotorlogRecord("Trip · ${it.date} · ${it.route.ifBlank { it.purpose }}", trip = it) } +
-            inspections.map { MotorlogRecord("Inspection · ${it.date} · ${it.vehicle}", inspection = it) }
+    val records = remember(trips, inspections, fuel) {
+        trips.map { MotorlogRecord(it.id, "Trip · ${it.date} · ${it.route.ifBlank { it.purpose }}", trip = it) } +
+            inspections.map { MotorlogRecord(it.id, "Inspection · ${it.date} · ${it.vehicle}", inspection = it) } +
+            fuel.map { MotorlogRecord(it.id, "Fuel · ${it.date} · ${fuelMoney(it.total)}", fuel = it) }
     }
 
     fun runRequest(block: suspend () -> Unit) {
@@ -97,7 +110,8 @@ fun MotorlogSettings(
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
-        Text("On the Motorlog site, go to Settings → Generate API token and paste the key here. Use USB port forwarding for 127.0.0.1, or 10.0.2.2 in the emulator.")
+        Text("For wireless uploads, enter the HTTPS address of your Motorlog site. Open that address on your phone to verify it is reachable over Wi-Fi or mobile data.")
+        Text("In Motorlog Settings, choose Generate API token and paste the key here.")
         OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = {
             runRequest {
                 val client = MotorlogClient(address, token.trim())
@@ -140,37 +154,43 @@ fun MotorlogSettings(
             val vehicles = connected.getJSONArray("vehicles")
             val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
             if (records.isEmpty()) {
-                Text("Save a trip or inspection to send it.")
+                Text("Save a trip, inspection, or fill-up to send it.")
             } else {
-                MotorlogPicker("Choose saved record", record, records, { it.label }, !busy) {
+                MotorlogPicker("Choose saved record", record, records, { if (it.id in sentLogs) "${it.label} · Sent" else it.label }, !busy) {
                     record = it
                     vehicle = null
                 }
             }
 
             val selectedRecord = record
-            val savedTrip = selectedRecord?.trip
-            val savedVehicleId = savedTrip?.motorlogVehicleId
-            val selectedVehicle = if (savedVehicleId == null) {
+            val savedVehicleId = selectedRecord?.vehicleId
+            val matchedVehicle = choices.firstOrNull {
+                selectedRecord?.site == motorlogSite(address) && it.getInt("id") == savedVehicleId
+            }
+            val selectedVehicle = if (matchedVehicle == null) {
+                if (savedVehicleId != null) {
+                    Text("Confirm the vehicle for this log on the current Motorlog connection.")
+                }
                 if (choices.isNotEmpty()) {
                     MotorlogPicker("Choose vehicle", vehicle, choices, ::motorlogVehicleName, !busy) { vehicle = it }
                 }
                 vehicle
             } else {
-                choices.firstOrNull { savedTrip?.motorlogSite == motorlogSite(address) && it.getInt("id") == savedVehicleId }
-                    .also { matched ->
-                        Text(matched?.let(::motorlogVehicleName) ?: "This trip belongs to a vehicle unavailable on this Motorlog site.")
-                    }
+                Text(motorlogVehicleName(matchedVehicle))
+                matchedVehicle
             }
-            Button(enabled = !busy && selectedVehicle != null && selectedRecord != null, onClick = {
+            Button(enabled = !busy && selectedVehicle != null && selectedRecord != null && selectedRecord.id !in sentLogs, onClick = {
                 if (selectedVehicle != null && selectedRecord != null) {
                     runRequest {
                         val client = MotorlogClient(address, token.trim())
                         withContext(Dispatchers.IO) {
                             selectedRecord.trip?.let { client.sendTrip(it, selectedVehicle, connected) }
+                            selectedRecord.fuel?.let { client.sendFuel(it, selectedVehicle, connected) }
                             selectedRecord.inspection?.let { client.sendInspection(it, selectedVehicle, connected) }
                         }
-                        status = if (selectedRecord.trip != null) "Trip sent to Motorlog." else "Inspection draft and attached photos sent to Motorlog."
+                        onSent(selectedRecord.id)
+                        status = if (selectedRecord.inspection == null) "Log sent to Motorlog."
+                            else "Inspection draft and attached photos sent to Motorlog."
                     }
                 }
             }) { Text("Send selected record") }

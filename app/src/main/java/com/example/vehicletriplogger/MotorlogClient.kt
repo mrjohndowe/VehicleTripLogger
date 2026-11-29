@@ -49,6 +49,22 @@ internal class MotorlogClient(address: String, private val token: String) {
             .put("notes", notes))
     }
 
+    fun sendFuel(entry: FuelEntry, vehicle: JSONObject, workspace: JSONObject) {
+        require(workspace.getJSONObject("settings").getString("currency") == "USD") {
+            "The fuel log uses USD. Select a Motorlog workspace that uses USD."
+        }
+        val gallons = String.format(Locale.US, "%.3f", entry.gallons)
+        require(gallons.toDouble() > 0) { "Motorlog requires at least 0.001 gallons." }
+        save("expense", "create", entry.id, JSONObject()
+            .put("vehicle_id", vehicle.getInt("id"))
+            .put("expense_date", entry.date)
+            .put("category", "Fuel")
+            .put("odometer", odometer(entry.odometer, workspace))
+            .put("gallons", gallons)
+            .put("price_per_gallon", String.format(Locale.US, "%.4f", entry.pricePerGallon))
+            .put("full_tank", entry.fullTank))
+    }
+
     fun sendInspection(inspection: Inspection, vehicle: JSONObject, workspace: JSONObject) {
         val siteChecklist = workspace.getJSONObject("options").getJSONObject("checklist")
         val keysByTitle = siteChecklist.keys().asSequence().associateBy { key ->

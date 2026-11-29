@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.Color
@@ -257,6 +258,12 @@ class Store(private val context: Context) {
         prefs.edit().putString("motorlog_directory", json.encodeToString(directory)).apply()
     }
 
+    fun sentLogs(): Set<String> = prefs.getStringSet("sent_logs", emptySet()).orEmpty().toSet()
+
+    fun saveSentLogs(ids: Set<String>) {
+        prefs.edit().putStringSet("sent_logs", ids).apply()
+    }
+
     fun fuelEntries(): List<FuelEntry> = runCatching {
         json.decodeFromString<List<FuelEntry>>(prefs.getString("fuel_entries", "[]") ?: "[]")
     }.getOrDefault(emptyList())
@@ -334,6 +341,11 @@ fun VehicleTripLoggerApp() {
 
     var tab by rememberSaveable { mutableStateOf(0) }
     var directory by remember { mutableStateOf(store.motorlogDirectory()) }
+    var sentLogs by remember { mutableStateOf(store.sentLogs()) }
+    fun markSent(id: String, sent: Boolean) {
+        sentLogs = if (sent) sentLogs + id else sentLogs - id
+        store.saveSentLogs(sentLogs)
+    }
     var fuel by remember { mutableStateOf(store.fuelEntries()) }
     var trips by remember { mutableStateOf(store.trips()) }
     var inspections by remember { mutableStateOf(store.inspections()) }
@@ -429,6 +441,9 @@ fun VehicleTripLoggerApp() {
                         editingInspection = updated
                     },
                     onSave = {
+                        if (inspections.firstOrNull { saved -> saved.id == it.id } != it) {
+                            markSent(it.id, false)
+                        }
 
                         inspections =
                             listOf(it) +
@@ -458,11 +473,14 @@ fun VehicleTripLoggerApp() {
                     1 -> TripScreen(
                         trips = trips,
                         directory = directory,
+                        sentLogs = sentLogs,
                         onDelete = { id ->
+                            markSent(id, false)
                             trips = trips.filterNot { it.id == id }
                             store.saveTrips(trips)
                         },
                         onSave = { trip ->
+                            if (trips.firstOrNull { it.id == trip.id } != trip) markSent(trip.id, false)
                             trips = if (trips.any { it.id == trip.id }) {
                                 trips.map { if (it.id == trip.id) trip else it }
                             } else {
@@ -475,6 +493,7 @@ fun VehicleTripLoggerApp() {
 
                     2 -> InspectionListScreen(
                         inspections = inspections,
+                        sentLogs = sentLogs,
                         onNew = {
                             editingInspection = Inspection()
                         },
@@ -487,11 +506,14 @@ fun VehicleTripLoggerApp() {
                     4 -> FuelScreen(
                         entries = fuel,
                         directory = directory,
+                        sentLogs = sentLogs,
                         onSave = { entry ->
+                            if (fuel.firstOrNull { it.id == entry.id } != entry) markSent(entry.id, false)
                             fuel = listOf(entry) + fuel.filterNot { it.id == entry.id }
                             store.saveFuelEntries(fuel)
                         },
                         onDelete = { id ->
+                            markSent(id, false)
                             fuel = fuel.filterNot { it.id == id }
                             store.saveFuelEntries(fuel)
                         },
@@ -507,6 +529,9 @@ fun VehicleTripLoggerApp() {
                             directory = updated
                         },
                         trips = trips,
+                        fuel = fuel,
+                        sentLogs = sentLogs,
+                        onSent = { markSent(it, true) },
                         inspections = inspections,
                         modifier = Modifier.padding(pad)
                     )
@@ -520,6 +545,7 @@ fun VehicleTripLoggerApp() {
 fun TripScreen(
     trips: List<Trip>,
     directory: MotorlogDirectory,
+    sentLogs: Set<String>,
     onDelete: (String) -> Unit,
     onSave: (Trip) -> Unit,
     modifier: Modifier
@@ -731,6 +757,7 @@ fun TripScreen(
         ) { trip: Trip ->
 
             Card(
+                border = sentLogBorder(trip.id in sentLogs),
                 onClick = { openTripId = trip.id },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -751,6 +778,7 @@ fun TripScreen(
                                 trip.purpose.ifBlank { "No purpose" }
                     )
 
+                    if (trip.id in sentLogs) SentLogLabel()
                     if (trip.vehicleName.isNotBlank()) Text(trip.vehicleName)
                     Row {
                         TextButton(onClick = { openTripId = trip.id }) { Text("View or edit") }
@@ -773,6 +801,7 @@ fun TripScreen(
 @Composable
 fun InspectionListScreen(
     inspections: List<Inspection>,
+    sentLogs: Set<String>,
     onNew: () -> Unit,
     onOpen: (Inspection) -> Unit,
     modifier: Modifier
@@ -830,6 +859,7 @@ fun InspectionListScreen(
                 }
 
                 Card(
+                    border = sentLogBorder(inspection.id in sentLogs),
                     onClick = {
                         onOpen(inspection)
                     },
@@ -856,6 +886,7 @@ fun InspectionListScreen(
                         Text(
                             "Failures: $fails • Unchecked: $unset"
                         )
+                        if (inspection.id in sentLogs) SentLogLabel()
                     }
                 }
             }
@@ -1307,3 +1338,11 @@ fun InspectionRow(
     }
 }
 
+
+internal fun sentLogBorder(sent: Boolean): BorderStroke? =
+    if (sent) BorderStroke(2.dp, Color(0xFF39834D)) else null
+
+@Composable
+internal fun SentLogLabel() {
+    Text("Sent to Motorlog", style = MaterialTheme.typography.labelMedium)
+}
