@@ -36,3 +36,17 @@ From this repository, run the installer against the Motorlog2 site folder. It re
 python tools/install_motorlog_checklist.py B:\htdocs\motorlog2
 
 ```
+
+
+### GPS routes and printable trips
+
+On Android, open **Trips**, tap **Start recording location**, and grant location access. The app requests a point about every 15 seconds and keeps recording while the screen is off. Tap **Stop recording**, enter the odometer readings, and save the trip. You can enter location labels or leave them blank to use the recorded start and end coordinates. Routes are uploaded when you send the trip to Motorlog2.
+
+Install the website update from this repository on the Motorlog2 server. Use the PHP CLI for the same deployment and database as the website.
+
+```powershell
+python tools/install_motorlog_trip_routes.py 'B:\htdocs\motorlog2' --php 'B:\xampp\php\php.exe'
+
+```
+
+In Motorlog2, open **Trips → View / print** beside a trip. Trips with GPS points show a route line over OpenStreetMap. The map uses online tiles. You can print the trip or save it as PDF from the browser print dialog.

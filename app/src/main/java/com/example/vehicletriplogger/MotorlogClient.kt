@@ -10,6 +10,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.security.MessageDigest
 import java.util.Locale
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class MotorlogClient(address: String, private val token: String) {
@@ -44,14 +45,23 @@ internal class MotorlogClient(address: String, private val token: String) {
             if (trip.route.isNotBlank() && trip.purpose.isNotBlank()) "Trip purpose: ${trip.purpose}" else "",
             trip.notes
         ).filter(String::isNotBlank).joinToString("\n")
-        save("trip", "create", trip.id, JSONObject()
+        val data = JSONObject()
             .put("vehicle_id", vehicle.getInt("id"))
             .put("driver_id", driverId ?: JSONObject.NULL)
             .put("trip_date", trip.date.take(10))
             .put("start_odometer", odometer(trip.startOdometer, workspace))
             .put("end_odometer", odometer(trip.endOdometer, workspace))
             .put("purpose", trip.route.ifBlank { trip.purpose.ifBlank { "Unspecified" } })
-            .put("notes", notes))
+            .put("notes", notes)
+        if (trip.routePoints.isNotEmpty()) {
+            require(workspace.optBoolean("trip_routes")) { "Install the Motorlog2 trip route update before uploading GPS trips." }
+            data.put("route_points", JSONArray().apply {
+                for (point in trip.routePoints) {
+                    put(JSONObject().put("lat", point.lat).put("lon", point.lon).put("time", point.time))
+                }
+            })
+        }
+        save("trip", "create", trip.id, data)
     }
 
     fun sendFuel(entry: FuelEntry, vehicle: JSONObject, workspace: JSONObject) {

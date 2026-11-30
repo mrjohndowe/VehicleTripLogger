@@ -69,7 +69,8 @@ data class Trip(
     val motorlogVehicleId: Int? = null,
     val motorlogDriverId: Int? = null,
     val motorlogSite: String = "",
-    val vehicleName: String = ""
+    val vehicleName: String = "",
+    val routePoints: List<TripPoint> = emptyList()
 ) {
     val route: String
         get() = if (startLocation.isNotBlank() && endLocation.isNotBlank()) "$startLocation > $endLocation" else ""
@@ -573,6 +574,15 @@ fun TripScreen(
     modifier: Modifier
 ) {
 
+    val context = LocalContext.current
+    LaunchedEffect(context) { TripRouteDraft.load(context) }
+    val routePoints = TripRouteDraft.points
+    val originLabel = { entered: String ->
+        entered.trim().ifBlank { routePoints.firstOrNull()?.label().orEmpty() }
+    }
+    val destinationLabel = { entered: String ->
+        entered.trim().ifBlank { routePoints.lastOrNull()?.label().orEmpty() }
+    }
     var driver by rememberSaveable { mutableStateOf("") }
     var driverId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
     var vehicleId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
@@ -650,6 +660,7 @@ fun TripScreen(
                     )
                 }
 
+                TripRecordingControls()
                 TextButton(onClick = { scope.launch { listState.animateScrollToItem(1) } }) {
                     Text("View previous trips")
                 }
@@ -727,25 +738,31 @@ fun TripScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Button(
-                    enabled = validStart && validEnd && origin.isNotBlank() && destination.isNotBlank() &&
+                    enabled = !TripRouteDraft.recording && validStart && validEnd &&
+                        originLabel(origin).isNotBlank() && destinationLabel(destination).isNotBlank() &&
                         (directory.vehicles.isEmpty() || selectedVehicle != null),
                     onClick = {
                         onSave(
                             Trip(
+                                date = routePoints.firstOrNull()?.let {
+                                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it.time))
+                                } ?: now(),
                                 driver = driver,
                                 purpose = purpose,
                                 startOdometer = checkNotNull(startValue),
                                 endOdometer = checkNotNull(endValue),
                                 notes = notes,
-                                startLocation = origin.trim(),
-                                endLocation = destination.trim(),
+                                startLocation = originLabel(origin),
+                                endLocation = destinationLabel(destination),
                                 motorlogVehicleId = selectedVehicle?.id,
                                 motorlogDriverId = selectedDriver?.id,
                                 motorlogSite = directory.site,
-                                vehicleName = selectedVehicle?.label.orEmpty()
+                                vehicleName = selectedVehicle?.label.orEmpty(),
+                                routePoints = routePoints
                             )
                         )
 
+                        TripRouteDraft.clear(context)
                         driver = ""
                         driverId = null
                         purpose = ""
