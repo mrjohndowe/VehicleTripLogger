@@ -14,12 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 enum class AppTheme { System, Light, Dark }
+
+private data class UploadDecision(val message: String, val result: CompletableDeferred<Boolean>)
 
 private data class MotorlogRecord(
     val id: String,
@@ -44,7 +47,10 @@ fun MotorlogSettings(
     inspections: List<Inspection>,
     fuel: List<FuelEntry>,
     sentLogs: Set<String>,
+    skippedLogs: Set<String>,
     onSent: (String) -> Unit,
+    onSkipped: (String) -> Unit,
+    onRetrySkipped: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var address by remember { mutableStateOf(store.motorlogAddress) }
@@ -54,12 +60,22 @@ fun MotorlogSettings(
     var unassignedVehicleId by remember { mutableStateOf<Int?>(null) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var decision by remember { mutableStateOf<UploadDecision?>(null) }
     val scope = rememberCoroutineScope()
-    val pendingRecords = remember(trips, inspections, fuel, sentLogs) {
+    decision?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Review Motorlog upload") },
+            text = { Text(prompt.message + "\n\nMotorlog can still reject an upload that breaks its validation rules.") },
+            confirmButton = { TextButton(onClick = { prompt.result.complete(true) }) { Text("Force upload") } },
+            dismissButton = { TextButton(onClick = { prompt.result.complete(false) }) { Text("Skip log") } }
+        )
+    }
+    val pendingRecords = remember(trips, inspections, fuel, sentLogs, skippedLogs) {
         val records = trips.map { MotorlogRecord(it.id, "Trip · ${it.date} · ${it.route.ifBlank { it.purpose }}", trip = it) } +
             inspections.map { MotorlogRecord(it.id, "Inspection · ${it.date} · ${it.vehicle}", inspection = it) } +
             fuel.map { MotorlogRecord(it.id, "Fuel · ${it.date} · ${fuelMoney(it.total)}", fuel = it) }
-        records.filterNot { it.id in sentLogs }
+        records.filterNot { it.id in sentLogs || it.id in skippedLogs }
     }
 
     fun runRequest(block: suspend () -> Unit) {
@@ -160,6 +176,12 @@ fun MotorlogSettings(
             status = "Saved API key removed."
         }) { Text("Forget saved API key") }
 
+        if (skippedLogs.isNotEmpty()) {
+            TextButton(enabled = !busy, onClick = onRetrySkipped) {
+                Text("Retry skipped logs (${skippedLogs.size})")
+            }
+        }
+
         val connected = workspace
         if (connected != null && pendingRecords.isEmpty()) {
             Text("No logs waiting to upload.")
@@ -221,21 +243,35 @@ fun MotorlogSettings(
                 runRequest {
                     val client = MotorlogClient(address, token.trim())
                     var uploaded = 0
+                    var skipped = 0
                     for ((log, targetVehicle) in batch) {
                         try {
+                            val currentWorkspace = withContext(Dispatchers.IO) { client.workspace() }
+                            val warning = motorlogUploadWarning(currentWorkspace, targetVehicle, log.trip, log.fuel, log.inspection)
+                            if (warning != null) {
+                                val result = CompletableDeferred<Boolean>()
+                                decision = UploadDecision("${log.label}\n$warning", result)
+                                val force = try { result.await() } finally { decision = null }
+                                if (!force) {
+                                    onSkipped(log.id)
+                                    skipped++
+                                    status = "Uploaded $uploaded, skipped $skipped of ${batch.size} logs."
+                                    continue
+                                }
+                            }
                             withContext(Dispatchers.IO) {
-                                log.trip?.let { client.sendTrip(it, targetVehicle, connected) }
-                                log.fuel?.let { client.sendFuel(it, targetVehicle, connected) }
-                                log.inspection?.let { client.sendInspection(it, targetVehicle, connected) }
+                                log.trip?.let { client.sendTrip(it, targetVehicle, currentWorkspace) }
+                                log.fuel?.let { client.sendFuel(it, targetVehicle, currentWorkspace) }
+                                log.inspection?.let { client.sendInspection(it, targetVehicle, currentWorkspace) }
                             }
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
-                            throw IllegalStateException("Uploaded $uploaded of ${batch.size}. Stopped at ${log.label}: ${error.message.orEmpty()}", error)
+                            throw IllegalStateException("Uploaded $uploaded, skipped $skipped. Stopped at ${log.label}: ${error.message.orEmpty()}", error)
                         }
                         onSent(log.id)
                         uploaded++
-                        status = "Uploaded $uploaded of ${batch.size} logs."
+                        status = "Uploaded $uploaded, skipped $skipped of ${batch.size} logs."
                     }
                 }
             }) { Text("Upload ${batch.size} pending logs") }

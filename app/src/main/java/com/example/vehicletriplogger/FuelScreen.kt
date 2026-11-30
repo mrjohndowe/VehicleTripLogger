@@ -21,6 +21,7 @@ internal fun FuelScreen(
     entries: List<FuelEntry>,
     directory: MotorlogDirectory,
     sentLogs: Set<String>,
+    skippedLogs: Set<String>,
     onSave: (FuelEntry) -> Unit,
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -62,9 +63,9 @@ internal fun FuelScreen(
         if (entries.isEmpty()) item { Text("No fill-ups recorded yet.") }
         items(entries.sortedWith(compareByDescending<FuelEntry> { it.date }.thenByDescending { it.odometer }),
             key = { it.id }) { entry ->
-            OutlinedCard(Modifier.fillMaxWidth(), border = sentLogBorder(entry.id in sentLogs) ?: CardDefaults.outlinedCardBorder()) {
+            OutlinedCard(Modifier.fillMaxWidth(), border = uploadLogBorder(entry.id in sentLogs, entry.id in skippedLogs) ?: CardDefaults.outlinedCardBorder()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (entry.id in sentLogs) SentLogLabel()
+                    UploadLogLabel(entry.id in sentLogs, entry.id in skippedLogs)
                     Text(fuelMoney(entry.total), style = MaterialTheme.typography.titleLarge)
                     Text(entry.date + if (entry.vehicleName.isBlank()) "" else " · ${entry.vehicleName}")
                     Text("${displayNumber(entry.gallons, 3)} gal · ${fuelMoney(entry.pricePerGallon)}/gal")
