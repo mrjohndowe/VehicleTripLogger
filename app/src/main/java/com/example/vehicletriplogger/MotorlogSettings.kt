@@ -49,14 +49,15 @@ fun MotorlogSettings(
     var token by remember { mutableStateOf(store.motorlogToken()) }
     var workspace by remember { mutableStateOf<JSONObject?>(null) }
     var vehicle by remember { mutableStateOf<JSONObject?>(null) }
-    var record by remember { mutableStateOf<MotorlogRecord?>(null) }
+    var selectedRecordId by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val records = remember(trips, inspections, fuel) {
-        trips.map { MotorlogRecord(it.id, "Trip · ${it.date} · ${it.route.ifBlank { it.purpose }}", trip = it) } +
+    val pendingRecords = remember(trips, inspections, fuel, sentLogs) {
+        val records = trips.map { MotorlogRecord(it.id, "Trip · ${it.date} · ${it.route.ifBlank { it.purpose }}", trip = it) } +
             inspections.map { MotorlogRecord(it.id, "Inspection · ${it.date} · ${it.vehicle}", inspection = it) } +
             fuel.map { MotorlogRecord(it.id, "Fuel · ${it.date} · ${fuelMoney(it.total)}", fuel = it) }
+        records.filterNot { it.id in sentLogs }
     }
 
     fun runRequest(block: suspend () -> Unit) {
@@ -150,19 +151,18 @@ fun MotorlogSettings(
         }) { Text("Forget saved API key") }
 
         val connected = workspace
-        if (connected != null) {
+        if (connected != null && pendingRecords.isEmpty()) {
+            Text("No logs waiting to upload.")
+        }
+        if (connected != null && pendingRecords.isNotEmpty()) {
             val vehicles = connected.getJSONArray("vehicles")
             val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
-            if (records.isEmpty()) {
-                Text("Save a trip, inspection, or fill-up to send it.")
-            } else {
-                MotorlogPicker("Choose saved record", record, records, { if (it.id in sentLogs) "${it.label} · Sent" else it.label }, !busy) {
-                    record = it
-                    vehicle = null
-                }
+            val selectedRecord = pendingRecords.firstOrNull { it.id == selectedRecordId }
+            MotorlogPicker("Choose a log to upload", selectedRecord, pendingRecords, { it.label }, !busy) {
+                selectedRecordId = it.id
+                vehicle = null
             }
 
-            val selectedRecord = record
             val savedVehicleId = selectedRecord?.vehicleId
             val matchedVehicle = choices.firstOrNull {
                 selectedRecord?.site == motorlogSite(address) && it.getInt("id") == savedVehicleId
@@ -189,6 +189,8 @@ fun MotorlogSettings(
                             selectedRecord.inspection?.let { client.sendInspection(it, selectedVehicle, connected) }
                         }
                         onSent(selectedRecord.id)
+                        selectedRecordId = null
+                        vehicle = null
                         status = if (selectedRecord.inspection == null) "Log sent to Motorlog."
                             else "Inspection draft and attached photos sent to Motorlog."
                     }
