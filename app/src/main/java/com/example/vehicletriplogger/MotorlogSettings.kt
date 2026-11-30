@@ -28,8 +28,10 @@ private data class MotorlogRecord(
     val inspection: Inspection? = null,
     val fuel: FuelEntry? = null
 ) {
-    val vehicleId get() = trip?.motorlogVehicleId ?: fuel?.vehicleId
-    val site get() = trip?.motorlogSite ?: fuel?.site
+    val vehicleId get() = trip?.motorlogVehicleId ?: fuel?.vehicleId ?: inspection?.motorlogVehicleId
+    val site get() = trip?.motorlogSite ?: fuel?.site ?: inspection?.motorlogSite
+    val date get() = trip?.date ?: inspection?.date ?: checkNotNull(fuel).date
+    val odometer get() = trip?.startOdometer ?: inspection?.odometer ?: checkNotNull(fuel).odometer
 }
 
 @Composable
@@ -48,8 +50,8 @@ fun MotorlogSettings(
     var address by remember { mutableStateOf(store.motorlogAddress) }
     var token by remember { mutableStateOf(store.motorlogToken()) }
     var workspace by remember { mutableStateOf<JSONObject?>(null) }
-    var vehicle by remember { mutableStateOf<JSONObject?>(null) }
-    var selectedRecordId by remember { mutableStateOf<String?>(null) }
+    var selectedVehicles by remember { mutableStateOf(emptySet<Int>()) }
+    var unassignedVehicleId by remember { mutableStateOf<Int?>(null) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -95,7 +97,8 @@ fun MotorlogSettings(
                 if (address == store.motorlogAddress && it != address) token = ""
                 address = it
                 workspace = null
-                vehicle = null
+                selectedVehicles = emptySet()
+                unassignedVehicleId = null
             },
             label = { Text("Motorlog site address") },
             enabled = !busy,
@@ -104,7 +107,12 @@ fun MotorlogSettings(
         )
         OutlinedTextField(
             value = token,
-            onValueChange = { token = it; workspace = null; vehicle = null },
+            onValueChange = {
+                token = it
+                workspace = null
+                selectedVehicles = emptySet()
+                unassignedVehicleId = null
+            },
             label = { Text("Motorlog API key") },
             enabled = !busy,
             singleLine = true,
@@ -133,7 +141,8 @@ fun MotorlogSettings(
                         .map { MotorlogChoice(it.getInt("id"), motorlogVehicleName(it)) }
                 )
                 onDirectoryChange(directory)
-                vehicle = null
+                selectedVehicles = emptySet()
+                unassignedVehicleId = null
                 status = if (directory.vehicles.isEmpty()) {
                     "Synced ${directory.drivers.size} drivers. Add a vehicle in Motorlog before sending a record."
                 } else {
@@ -146,7 +155,8 @@ fun MotorlogSettings(
             onDirectoryChange(MotorlogDirectory())
             token = ""
             workspace = null
-            vehicle = null
+            selectedVehicles = emptySet()
+            unassignedVehicleId = null
             status = "Saved API key removed."
         }) { Text("Forget saved API key") }
 
@@ -157,45 +167,78 @@ fun MotorlogSettings(
         if (connected != null && pendingRecords.isNotEmpty()) {
             val vehicles = connected.getJSONArray("vehicles")
             val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
-            val selectedRecord = pendingRecords.firstOrNull { it.id == selectedRecordId }
-            MotorlogPicker("Choose a log to upload", selectedRecord, pendingRecords, { it.label }, !busy) {
-                selectedRecordId = it.id
-                vehicle = null
-            }
-
-            val savedVehicleId = selectedRecord?.vehicleId
-            val matchedVehicle = choices.firstOrNull {
-                selectedRecord?.site == motorlogSite(address) && it.getInt("id") == savedVehicleId
-            }
-            val selectedVehicle = if (matchedVehicle == null) {
-                if (savedVehicleId != null) {
-                    Text("Confirm the vehicle for this log on the current Motorlog connection.")
+            val byId = choices.associateBy { it.getInt("id") }
+            val site = motorlogSite(address)
+            fun assignedVehicle(record: MotorlogRecord): Int? {
+                if (record.vehicleId != null) {
+                    return record.vehicleId?.takeIf { record.site == site && it in byId }
                 }
-                if (choices.isNotEmpty()) {
-                    MotorlogPicker("Choose vehicle", vehicle, choices, ::motorlogVehicleName, !busy) { vehicle = it }
-                }
-                vehicle
-            } else {
-                Text(motorlogVehicleName(matchedVehicle))
-                matchedVehicle
+                val name = record.inspection?.vehicle?.trim().orEmpty()
+                if (name.isEmpty()) return null
+                return choices.singleOrNull { vehicle ->
+                    listOf(
+                        motorlogVehicleName(vehicle),
+                        vehicle.optString("plate"),
+                        listOf("model_year", "make", "model").joinToString(" ") { vehicle.optString(it) }.trim()
+                    ).any { it.equals(name, ignoreCase = true) }
+                }?.getInt("id")
             }
-            Button(enabled = !busy && selectedVehicle != null && selectedRecord != null && selectedRecord.id !in sentLogs, onClick = {
-                if (selectedVehicle != null && selectedRecord != null) {
-                    runRequest {
-                        val client = MotorlogClient(address, token.trim())
-                        withContext(Dispatchers.IO) {
-                            selectedRecord.trip?.let { client.sendTrip(it, selectedVehicle, connected) }
-                            selectedRecord.fuel?.let { client.sendFuel(it, selectedVehicle, connected) }
-                            selectedRecord.inspection?.let { client.sendInspection(it, selectedVehicle, connected) }
+            val assignments = pendingRecords.associateWith(::assignedVehicle)
+            val unassignedCount = assignments.values.count { it == null }
+            val selectedChoices = choices.filter { it.getInt("id") in selectedVehicles }
+            Text("Select vehicles to upload their pending logs.")
+            for ((id, choice) in byId) {
+                val count = assignments.values.count { it == id }
+                Row {
+                    Checkbox(checked = id in selectedVehicles, enabled = !busy, onCheckedChange = {
+                        selectedVehicles = if (it) selectedVehicles + id else selectedVehicles - id
+                        if (!it && unassignedVehicleId == id) unassignedVehicleId = null
+                    })
+                    Text("${motorlogVehicleName(choice)} · $count pending", modifier = Modifier.padding(top = 12.dp))
+                }
+            }
+            if (unassignedCount > 0) {
+                Text("$unassignedCount pending logs need a vehicle. Leave them pending or choose one vehicle for all of them.")
+                if (selectedChoices.isNotEmpty()) {
+                    MotorlogPicker("Assign these logs to a vehicle", unassignedVehicleId?.let(byId::get), selectedChoices,
+                        ::motorlogVehicleName, !busy) { unassignedVehicleId = it.getInt("id") }
+                    if (unassignedVehicleId != null) {
+                        TextButton(enabled = !busy, onClick = { unassignedVehicleId = null }) {
+                            Text("Leave unassigned logs pending")
                         }
-                        onSent(selectedRecord.id)
-                        selectedRecordId = null
-                        vehicle = null
-                        status = if (selectedRecord.inspection == null) "Log sent to Motorlog."
-                            else "Inspection draft and attached photos sent to Motorlog."
                     }
                 }
-            }) { Text("Send selected record") }
+            }
+            val batch = pendingRecords
+                .sortedWith(compareBy<MotorlogRecord> { it.date.take(10) }
+                    .thenBy { it.odometer }.thenBy { it.date }.thenBy { it.id })
+                .mapNotNull { log ->
+                    val id = assignments[log] ?: unassignedVehicleId
+                    if (id != null && id in selectedVehicles) byId[id]?.let { log to it } else null
+                }
+
+            Button(enabled = !busy && batch.isNotEmpty(), onClick = {
+                runRequest {
+                    val client = MotorlogClient(address, token.trim())
+                    var uploaded = 0
+                    for ((log, targetVehicle) in batch) {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                log.trip?.let { client.sendTrip(it, targetVehicle, connected) }
+                                log.fuel?.let { client.sendFuel(it, targetVehicle, connected) }
+                                log.inspection?.let { client.sendInspection(it, targetVehicle, connected) }
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            throw IllegalStateException("Uploaded $uploaded of ${batch.size}. Stopped at ${log.label}: ${error.message.orEmpty()}", error)
+                        }
+                        onSent(log.id)
+                        uploaded++
+                        status = "Uploaded $uploaded of ${batch.size} logs."
+                    }
+                }
+            }) { Text("Upload ${batch.size} pending logs") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotBlank()) Text(status)

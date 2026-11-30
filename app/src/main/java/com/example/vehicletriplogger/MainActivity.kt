@@ -96,7 +96,9 @@ data class Inspection(
     val vehicle: String = "",
     val odometer: Double = 0.0,
     val items: List<InspectionItem> = defaultInspection(),
-    val overallNotes: String = ""
+    val overallNotes: String = "",
+    val motorlogVehicleId: Int? = null,
+    val motorlogSite: String = ""
 )
 
 fun now(): String =
@@ -437,6 +439,7 @@ fun VehicleTripLoggerApp() {
 
                 InspectionScreen(
                     inspection = editingInspection!!,
+                    directory = directory,
                     onChange = { updated ->
                         editingInspection = updated
                     },
@@ -897,6 +900,7 @@ fun InspectionListScreen(
 @Composable
 fun InspectionScreen(
     inspection: Inspection,
+    directory: MotorlogDirectory,
     onChange: (Inspection) -> Unit,
     onSave: (Inspection) -> Unit,
     modifier: Modifier
@@ -959,12 +963,23 @@ fun InspectionScreen(
 
             item {
 
+                if (directory.vehicles.isNotEmpty()) {
+                    val selected = directory.vehicles.firstOrNull {
+                        inspection.motorlogSite == directory.site && it.id == inspection.motorlogVehicleId
+                    }
+                    MotorlogPicker("Choose Motorlog vehicle", selected, directory.vehicles, { it.label }, true) {
+                        onChange(inspection.copy(vehicle = it.label, motorlogVehicleId = it.id, motorlogSite = directory.site))
+                    }
+                }
+
                 OutlinedTextField(
                     value = inspection.vehicle,
                     onValueChange = {
                         onChange(
                             inspection.copy(
-                                vehicle = it
+                                vehicle = it,
+                                motorlogVehicleId = null,
+                                motorlogSite = ""
                             )
                         )
                     },
