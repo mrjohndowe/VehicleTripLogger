@@ -7,12 +7,17 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URISyntaxException
 import java.security.MessageDigest
 import java.util.Locale
 import org.json.JSONObject
 
 internal class MotorlogClient(address: String, private val token: String) {
-    private val base = URI(address.trim())
+    private val base = try {
+        URI(cleanMotorlogAddress(address))
+    } catch (_: URISyntaxException) {
+        throw IllegalArgumentException("Enter the Motorlog URL without spaces or extra characters. Retype the address if it was pasted.")
+    }
 
     init {
         require(base.host != null && base.userInfo == null && base.query == null && base.fragment == null &&

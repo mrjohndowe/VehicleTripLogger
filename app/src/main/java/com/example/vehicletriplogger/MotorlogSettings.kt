@@ -117,7 +117,7 @@ fun MotorlogSettings(
                 val client = MotorlogClient(address, token.trim())
                 workspace = withContext(Dispatchers.IO) {
                     val connected = client.workspace()
-                    store.saveMotorlogConnection(address.trim(), token.trim())
+                    store.saveMotorlogConnection(cleanMotorlogAddress(address), token.trim())
                     connected
                 }
                 val connected = checkNotNull(workspace)

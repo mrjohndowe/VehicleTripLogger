@@ -12,4 +12,9 @@ data class MotorlogDirectory(
     val vehicles: List<MotorlogChoice> = emptyList()
 )
 
-internal fun motorlogSite(address: String): String = address.trim().trimEnd('/').removeSuffix("/index.php")
+internal fun cleanMotorlogAddress(address: String): String = address
+    .filterNot { Character.getType(it) == Character.FORMAT.toInt() }
+    .trim()
+
+internal fun motorlogSite(address: String): String =
+    cleanMotorlogAddress(address).trimEnd('/').removeSuffix("/index.php")
