@@ -11,6 +11,7 @@ function render_app(string $mode,string $csrf,?array $actor=null,array $settings
 <title><?=esc($title)?> · <?=esc($settings['site_name'] ?? 'Motorlog')?></title><meta name="description" content="Motorlog is your connected vehicle, trip, and maintenance workspace.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/app.css"><script src="assets/theme.js"></script></head>
 <body><div id="app" aria-busy="true"><div class="launch"><img src="assets/logo.svg" alt=""><div>Opening Motorlog<span>Getting your workspace ready…</span></div></div></div>
+<template id="workspace-back-button"><button type="button" class="btn secondary sm" data-action="back">Back</button></template>
 <noscript><p class="noscript">Motorlog requires JavaScript to edit and synchronize your workspace.</p></noscript>
 <script type="application/json" id="boot"><?=$boot?></script><script src="assets/app.js" type="module"></script></body></html><?php
     exit;
