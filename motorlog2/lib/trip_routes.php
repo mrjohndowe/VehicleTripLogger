@@ -79,9 +79,9 @@ function print_trip_route(PDO $db, int $id): never {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trip #<?=$id?> · Motorlog</title>
 <style>
-body{font:1rem system-ui,sans-serif;color:#17243a;padding:1rem;margin:auto;max-width:48rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem}dt{font-weight:700}dd{margin:0 0 .7rem}figure{margin:1rem 0;break-inside:avoid}svg{display:block;width:100%;height:auto;border:1px solid #aab7c9}figcaption{font-size:.85rem;margin-top:.4rem}button{font:inherit;padding:.5rem .8rem}.notes{white-space:pre-wrap}@media print{button{display:none}body{padding:0}}
+body{font:1rem system-ui,sans-serif;color:#17243a;padding:1rem;margin:auto;max-width:48rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}dt{font-weight:700}dd{margin:0 0 .7rem}figure{margin:1rem 0;break-inside:avoid}svg{display:block;width:100%;height:auto;border:1px solid #aab7c9}figcaption{font-size:.85rem;margin-top:.4rem}.trip-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}.trip-actions a,.trip-actions button{font:inherit;padding:.5rem .8rem}.trip-actions a{color:inherit;border:1px solid #aab7c9;text-decoration:none}.trip-actions a:hover{text-decoration:underline}.notes{white-space:pre-wrap}@media print{.trip-actions{display:none}body{padding:0}}
 </style></head><body>
-<header><h1>Trip #<?=$id?></h1><button id="printing" type="button">Print trip</button></header>
+<header><h1>Trip #<?=$id?></h1><nav class="trip-actions" aria-label="Trip actions"><a href="./#trips">Back to Trip Log</a><button id="printing" type="button">Print trip</button></nav></header>
 <h2><?=esc($trip['purpose'])?></h2>
 <dl><dt>Date</dt><dd><?=esc($trip['trip_date'])?></dd><dt>Vehicle</dt><dd><?=esc($vehicle)?></dd>
 <dt>Driver</dt><dd><?=esc($driver ?: 'Unassigned')?></dd><dt>Odometer</dt><dd><?=esc($trip['start_odometer'])?> to <?=esc($trip['end_odometer'])?> <?=esc($unit)?></dd>
