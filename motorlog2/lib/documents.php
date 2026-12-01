@@ -283,6 +283,22 @@ function write_document(PDO $db, array $actor, string $type, string $action, arr
     $id=id_field($d['id'] ?? '', 'Document',false);
     $old=$id ? document_row($db,$id,$type) : null;
     $user=(int)$actor['id'];
+    if ($action==='delete') {
+        if ($type!=='inspection' || !$old || $old['status']!=='draft') fail('Only draft inspections can be deleted.',409,'document_locked');
+        match_revision($old,$d);
+        $photos=rows($db,"SELECT DISTINCT storage_name FROM photos WHERE owner_kind='inspection' AND owner_id=?",[$id]);
+        statement($db,"DELETE FROM photos WHERE owner_kind='inspection' AND owner_id=?",[$id]);
+        foreach ($photos as $photo) {
+            $name=$photo['storage_name'];
+            if (preg_match('/^[a-f0-9]{56}$/D',$name) && !val($db,'SELECT id FROM photos WHERE storage_name=?',[$name])) {
+                $GLOBALS['motorlog_photo_cleanup'][]=photo_root().DIRECTORY_SEPARATOR.$name;
+            }
+        }
+        statement($db,'DELETE FROM inspection_issues WHERE document_id=?',[$id]);
+        statement($db,'DELETE FROM document_audit WHERE document_id=?',[$id]);
+        statement($db,'DELETE FROM documents WHERE id=?',[$id]);
+        return ['id'=>$id,'message'=>'Inspection draft deleted.'];
+    }
     if ($action==='revise') {
         if (!$old || $old['status']==='draft') fail('Only a completed or finalized document can be revised.');
         if (val($db,'SELECT id FROM documents WHERE parent_id=?',[$id])) fail('A correction already exists for this version. Open that revision instead.',409,'revision_exists');

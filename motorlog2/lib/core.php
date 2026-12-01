@@ -361,6 +361,7 @@ function mutate(PDO $db, array $actor, string $key, string $raw, callable $fn): 
     $hash = hash('sha256', $raw);
     $db->beginTransaction();
     $GLOBALS['motorlog_staged_upload'] = null;
+    $GLOBALS['motorlog_photo_cleanup'] = [];
     try {
         $db->exec('UPDATE app_settings SET id=id WHERE id=1');
         $id = (int)$actor['id'];
@@ -375,12 +376,15 @@ function mutate(PDO $db, array $actor, string $key, string $raw, callable $fn): 
         if (isset($stored['token'])) { unset($stored['token']); $stored['message'] = 'Token already created. A raw token is only shown once; revoke and regenerate it if needed.'; }
         insert_row($db, 'idempotency', ['user_id'=>$id,'request_key'=>$key,'request_hash'=>$hash,'response_json'=>json_text($stored),'created_at'=>now_iso()]);
         $db->commit();
+        foreach ($GLOBALS['motorlog_photo_cleanup'] as $path) @unlink($path);
+        $GLOBALS['motorlog_photo_cleanup'] = [];
         $GLOBALS['motorlog_staged_upload'] = null;
         return $result;
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         if (is_string($GLOBALS['motorlog_staged_upload'])) @unlink($GLOBALS['motorlog_staged_upload']);
         $GLOBALS['motorlog_staged_upload'] = null;
+        $GLOBALS['motorlog_photo_cleanup'] = [];
         throw $e;
     }
 }
