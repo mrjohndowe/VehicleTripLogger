@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 function tables(PDO $db): array {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -10,7 +10,7 @@ function tables(PDO $db): array {
 }
 
 function sql_columns(PDO $db, string $table): array {
-    if (!in_array($table, ['trips', 'expenses', 'users'], true)) throw new LogicException('Migration table not allowed');
+    if (!in_array($table, ['trips', 'expenses', 'users', 'vehicle_live'], true)) throw new LogicException('Migration table not allowed');
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name')
         : array_column($db->query("SHOW COLUMNS FROM `$table`")->fetchAll(), 'Field');
@@ -72,6 +72,11 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
                 if (!in_array('enabled',sql_columns($db,'users'),true)) $db->exec('ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
                 $create('trip_routes', 'trip_id INTEGER PRIMARY KEY, points MEDIUMTEXT NOT NULL, FOREIGN KEY (trip_id) REFERENCES trips(id)');
                 $create('vehicle_live', 'vehicle_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, latitude DOUBLE NOT NULL, longitude DOUBLE NOT NULL, speed DOUBLE NULL, sampled_ms BIGINT NOT NULL, received_at VARCHAR(30) NOT NULL, FOREIGN KEY (vehicle_id) REFERENCES vehicles(id), FOREIGN KEY (user_id) REFERENCES users(id)');
+            }
+            if ($v === 5) {
+                foreach (['bearing', 'declination'] as $column) {
+                    if (!in_array($column,sql_columns($db,'vehicle_live'),true)) $db->exec("ALTER TABLE vehicle_live ADD COLUMN $column DOUBLE NULL");
+                }
             }
             $stmt = $db->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
             $stmt->execute([$v, gmdate('Y-m-d\TH:i:s\Z')]);

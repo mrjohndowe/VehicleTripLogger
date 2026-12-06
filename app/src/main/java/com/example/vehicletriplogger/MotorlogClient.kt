@@ -32,9 +32,10 @@ internal class MotorlogClient(address: String, private val token: String) {
 
     fun liveLocations(): JSONArray = request("live").getJSONArray("locations")
 
-    fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?) {
+    fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?, bearing: Double?, declination: Double) {
         val data = JSONObject().put("vehicle_id", vehicleId).put("latitude", point.lat)
             .put("longitude", point.lon).put("sampled_ms", point.time).put("speed", speed ?: JSONObject.NULL)
+            .put("bearing", bearing ?: JSONObject.NULL).put("declination", declination)
         request("live", data.toString())
     }
 

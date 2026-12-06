@@ -43,7 +43,7 @@ function trip_route_storage(PDO $db, int $id, array $points): void {
     if ($points) insert_row($db, 'trip_routes', ['trip_id'=>$id, 'points'=>json_text($points)]);
 }
 
-function trip_route_map(array $points, bool $live = false): void {
+function trip_route_map(array $points, bool $live = false, float $rotation = 0, ?float $bearing = null): void {
     $projected = [];
     $previous = null;
     foreach ($points as $point) {
@@ -63,18 +63,35 @@ function trip_route_map(array $points, bool $live = false): void {
     $coords=array_map(static fn($p)=>[round($p[0]*$world-$left,1),round($p[1]*$world-$top,1)],$projected);
     $line=implode(' ',array_map(static fn($p)=>implode(',',$p),$coords));
     [$sx,$sy]=$coords[0]; [$ex,$ey]=$coords[count($coords)-1];
+    $angle=deg2rad($rotation);
+    $extraX=max(0,(abs(cos($angle))*$width+abs(sin($angle))*$height-$width)/2);
+    $extraY=max(0,(abs(sin($angle))*$width+abs(cos($angle))*$height-$height)/2);
     ?>
     <svg viewBox="0 0 <?=$width?> <?=$height?>" role="img" aria-label="<?=$live?'Current GPS location':'Recorded GPS trip route'?>">
       <rect width="100%" height="100%" fill="#e5eaf0"/>
-      <?php for ($y=max(0,(int)floor($top/256)); $y<min($tiles,ceil(($top+$height)/256)); $y++):
-          for ($x=(int)floor($left/256); $x<ceil(($left+$width)/256); $x++):
+      <g transform="rotate(<?=$rotation?> <?=$width/2?> <?=$height/2?>)">
+      <?php for ($y=max(0,(int)floor(($top-$extraY)/256)); $y<min($tiles,ceil(($top+$height+$extraY)/256)); $y++):
+          for ($x=(int)floor(($left-$extraX)/256); $x<ceil(($left+$width+$extraX)/256); $x++):
               $tileX=(($x%$tiles)+$tiles)%$tiles; ?>
       <image x="<?=$x*256-$left?>" y="<?=$y*256-$top?>" width="256" height="256" href="https://tile.openstreetmap.org/<?=$zoom?>/<?=$tileX?>/<?=$y?>.png"/>
       <?php endfor; endfor; ?>
       <?php if (!$live): ?><polyline points="<?=esc($line)?>" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
       <polyline points="<?=esc($line)?>" fill="none" stroke="#1855c8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="<?=$sx?>" cy="<?=$sy?>" r="6" fill="#18764a" stroke="#fff" stroke-width="2"/>
-      <?php endif; ?><circle cx="<?=$ex?>" cy="<?=$ey?>" r="<?=$live?8:4?>" fill="#b82c38" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="<?=$ex?>" cy="<?=$ey?>" r="4" fill="#b82c38" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
+      </g>
+      <?php if ($live): ?>
+      <g transform="translate(<?=$ex?> <?=$ey?>) rotate(<?=$bearing===null?0:$bearing+$rotation?>)">
+        <?php if ($bearing!==null): ?><path d="M0 -27 L-5 -19 H5 Z" fill="#c0172d" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
+        <path d="M-9 -10 L-6 -17 H6 L9 -10 L12 -6 V12 Q12 15 9 15 H-9 Q-12 15 -12 12 V-6Z" fill="#c0172d" stroke="#fff" stroke-width="2"/>
+        <path d="M-6 -10 H6 L8 -4 H-8Z M-7 6 H7 V10 H-7Z" fill="#f8fafc"/>
+      </g>
+      <g transform="translate(<?=$width-34?> 34)">
+        <circle r="23" fill="#151515" stroke="#fff"/>
+        <path transform="rotate(<?=$rotation?>)" d="M0 -17 L-6 8 L0 4 L6 8Z" fill="#ff586c"/>
+        <text y="16" text-anchor="middle" fill="#fff" font-size="10">N</text>
+      </g>
+      <?php endif; ?>
     </svg>
     <figcaption><?php if (!$live): ?><?=count($points)?> GPS samples. Green marks the start and red marks the end. <?php endif; ?>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</figcaption>
     <?php

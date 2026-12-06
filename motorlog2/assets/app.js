@@ -94,9 +94,19 @@ function settings(){
  <div style="margin-top:17px">${block('Installation and backups','The configuration, database, photos and lock are stored outside the public web root.',`<div class="modal-body" style="padding-top:4px">${ui.data.demo?`<div class="buttons">${link('Download XAMPP source ZIP','/downloads/motorlog-xampp.zip',{iconName:'download',download:true})}${link('Open fresh setup sandbox','/sandbox',{iconName:'database',blank:true})}</div>`:'<p class="muted tiny">See the shipped README for data-preserving backup, migration and lock-recovery instructions.</p>'}</div>`)}</div>`;
 }
 function live(){
- return heading('Live view','Location and speed from phones sharing an active recording.')+
+ const options=[['true','True north up'],['magnetic','Magnetic north up'],['heading','Heading up'],['manual','Manual rotation']];
+ const saved=localGet('live.orientation')||'true';
+ const controls=`<div class="buttons">${field('live_orientation','Map orientation',saved,{choices:options,first:null})}${saved==='manual'?field('live_rotation','Rotation degrees',localGet('live.rotation')||'0',{type:'number',attrs:'min="0" max="359" step="1"'}):''}</div>`;
+ return heading('Live view','Location and speed from phones sharing an active recording.',controls)+
   block('Vehicle locations','',`<div class="modal-body" data-live>Loading vehicle locations…</div>`);
 }
+root.addEventListener('change',e=>{
+ if(e.target.name==='live_orientation'){localSet('live.orientation',e.target.value);render();}
+ if(e.target.name==='live_rotation'){
+  const rotation=Number(e.target.value);
+  if(Number.isInteger(rotation)&&rotation>=0&&rotation<360){localSet('live.rotation',rotation);render();}
+ }
+});
 let liveRequest=false;
 async function loadLive(){
  const panel=$('[data-live]',root);
@@ -111,12 +121,11 @@ async function loadLive(){
   panel.innerHTML=response.locations.map(location=>{
    const v=vehicle(location.vehicle_id);
    const coords=[Number(location.latitude),Number(location.longitude)];
-   const speed=location.speed==null?'Speed unavailable':`${num(Number(location.speed)*(unit()==='km'?3.6:2.236936),1)} ${unit()==='km'?'km/h':'mph'}`;
    const map=`https://www.openstreetmap.org/?mlat=${coords[0]}&mlon=${coords[1]}#map=16/${coords.join('/')}`;
-   return `<div class="issue-box"><strong>${esc(v?.name||'Vehicle')}</strong><p>${esc(speed)} · ${esc(coords.map(n=>n.toFixed(5)).join(', '))}</p><p class="muted">Updated ${esc(localTimestamp(location.received_at))}</p><iframe class="live-map" loading="lazy" title="${esc(v?.name||'Vehicle')} current location" src="${esc(url('live-map',{vehicle_id:location.vehicle_id,sample:location.sampled_ms}))}"></iframe>${link('View on map',map,{blank:true,small:true,iconName:'pin'})}</div>`;
+   return `<div class="issue-box"><strong>${esc(v?.name||'Vehicle')}</strong><p>${esc(coords.map(n=>n.toFixed(5)).join(', '))}</p><p class="muted">Updated ${esc(localTimestamp(location.received_at))}</p><iframe class="live-map" loading="lazy" title="${esc(v?.name||'Vehicle')} current location" src="${esc(url('live-map',{vehicle_id:location.vehicle_id,sample:location.sampled_ms,orientation:localGet('live.orientation')||'true',rotation:localGet('live.rotation')||'0'}))}"></iframe>${link('View on map',map,{blank:true,small:true,iconName:'pin'})}</div>`;
   }).join('')||'No vehicles are sharing a recent location.';
  }catch(e){if(panel.isConnected){delete panel.dataset.revision;panel.textContent=e.message;}}
- finally{liveRequest=false;}
+ finally{liveRequest=false;if(!panel.isConnected&&ui.page==='live')void loadLive();}
 }
 let accountList=[];
 function accounts(){

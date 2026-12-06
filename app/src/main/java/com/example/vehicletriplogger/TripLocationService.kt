@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.GeomagneticField
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -179,9 +180,17 @@ class TripLocationService : Service(), LocationListener {
             val speed = location.speed.toDouble().takeIf {
                 location.hasSpeed() && (!location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 3f) && it in 0.0..200.0
             }
+            val bearing = location.bearing.toDouble().takeIf {
+                location.hasBearing() && (speed ?: 0.0) >= 1.5 &&
+                    (!location.hasBearingAccuracy() || location.bearingAccuracyDegrees <= 35f)
+            }
+            val declination = GeomagneticField(
+                location.latitude.toFloat(), location.longitude.toFloat(),
+                if (location.hasAltitude()) location.altitude.toFloat() else 0f, location.time
+            ).declination.toDouble()
             liveRequest = sharingScope.launch {
                 try {
-                    runInterruptible(Dispatchers.IO) { client.shareLocation(liveVehicleId, point, speed) }
+                    runInterruptible(Dispatchers.IO) { client.shareLocation(liveVehicleId, point, speed, bearing, declination) }
                     TripRouteDraft.liveStatus = speed?.let { "Sharing live · ${formatTripSpeed(it)}" } ?: "Sharing live · Speed unavailable"
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled

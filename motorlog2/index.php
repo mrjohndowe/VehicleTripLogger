@@ -96,8 +96,28 @@ try {
             header('Content-Type: text/html; charset=utf-8');
             header('Referrer-Policy: strict-origin-when-cross-origin');
             header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'unsafe-inline'; frame-ancestors 'self'");
-            echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><style>body{margin:0;font:14px system-ui;color-scheme:light dark}figure{margin:0}svg{display:block;width:100%;height:260px}figcaption{padding:.3rem}</style><body>';
-            if ($point) { echo '<figure>'; trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true); echo '</figure>'; }
+            echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><style>body{margin:0;font:14px system-ui;color-scheme:light dark}figure{position:relative;margin:0}figure>svg{display:block;width:100%;height:260px}figcaption{padding:.3rem}.telemetry{position:absolute;left:.5rem;top:.5rem;z-index:1;padding:.45rem .65rem;border-radius:.45rem;background:#171717;color:#fff;box-shadow:0 1px 4px #0008}.telemetry strong,.telemetry small{display:block}</style><body>';
+            if ($point) {
+                $bearing=$point['bearing']===null ? null : fmod((float)$point['bearing'],360);
+                $declination=$point['declination']===null ? null : (float)$point['declination'];
+                $mode=$_GET['orientation'] ?? 'true';
+                $manual=filter_var($_GET['rotation'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>359]]);
+                $rotation=match ($mode) {
+                    'magnetic'=>-($declination ?? 0), 'heading'=>-($bearing ?? 0), 'manual'=>-(float)$manual, default=>0.0,
+                };
+                $label=match ($mode) {
+                    'magnetic'=>$declination===null?'Magnetic north unavailable · True north up':'Magnetic north up',
+                    'heading'=>$bearing===null?'Heading unavailable · True north up':'Heading up',
+                    'manual'=>'Rotation '.(int)$manual.'°', default=>'True north up',
+                };
+                $km=settings($db)['unit']==='km';
+                $speed=$point['speed']===null ? 'Speed unavailable' : number_format((float)$point['speed']*($km?3.6:2.236936),1).($km?' km/h':' mph');
+                $compass=['N','NE','E','SE','S','SW','W','NW'];
+                $direction=$bearing===null ? 'Course unavailable' : $compass[(int)round($bearing/45)%8].' · '.((int)round($bearing)%360).'° true';
+                echo '<figure><div class="telemetry"><strong>'.esc($speed).'</strong><small>'.esc($direction).'</small><small>'.esc($label).'</small></div>';
+                trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true,$rotation,$bearing);
+                echo '</figure>';
+            }
             else echo '<p>No recent location.</p>';
             echo '</body></html>'; exit;
         case 'state': send_json(['ok'=>true,...workspace_state($db,$actor)]);

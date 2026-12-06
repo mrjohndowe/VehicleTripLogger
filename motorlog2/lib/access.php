@@ -37,7 +37,7 @@ function write_account(PDO $db, array $actor, string $action, array $data): arra
 
 function live_vehicles(PDO $db, ?int $vehicle = null): array {
     $cutoff=(int)(microtime(true)*1000)-45_000;
-    $sql='SELECT vehicle_id,latitude,longitude,speed,sampled_ms,received_at FROM vehicle_live WHERE sampled_ms>=?';
+    $sql='SELECT vehicle_id,latitude,longitude,speed,bearing,declination,sampled_ms,received_at FROM vehicle_live WHERE sampled_ms>=?';
     return $vehicle===null ? rows($db,$sql.' ORDER BY vehicle_id',[$cutoff]) : rows($db,$sql.' AND vehicle_id=?',[$cutoff,$vehicle]);
 }
 
@@ -49,20 +49,37 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
     $latitude=live_number($data['latitude'] ?? null,-90,90,'Latitude');
     $longitude=live_number($data['longitude'] ?? null,-180,180,'Longitude');
     $speed=isset($data['speed']) ? live_number($data['speed'],0,200,'Speed') : null;
+    $bearing=isset($data['bearing']) ? live_number($data['bearing'],0,360,'Bearing') : null;
+    $declination=isset($data['declination']) ? live_number($data['declination'],-180,180,'Magnetic declination') : null;
     $db->beginTransaction();
     try {
         $db->exec('UPDATE app_settings SET id=id WHERE id=1');
         $active=require_row($db,'users',(int)$actor['id'],'Account');
         if (!(int)$active['enabled']) fail('This account is disabled.',403,'forbidden');
-        $old=one($db,'SELECT sampled_ms FROM vehicle_live WHERE vehicle_id=?',[$id]);
+        $old=one($db,'SELECT * FROM vehicle_live WHERE vehicle_id=?',[$id]);
         if (!$old || (int)$old['sampled_ms']<$sample) {
-            $fields=['user_id'=>(int)$actor['id'],'latitude'=>$latitude,'longitude'=>$longitude,'speed'=>$speed,'sampled_ms'=>$sample,'received_at'=>now_iso()];
+            if ($bearing===null && $old && (int)$old['user_id']===(int)$actor['id'] &&
+                $sample-(int)$old['sampled_ms']<=45_000 && ($speed===null || $speed>=1.5)) {
+                $bearing=live_course((float)$old['latitude'],(float)$old['longitude'],$latitude,$longitude);
+            }
+            $fields=['user_id'=>(int)$actor['id'],'latitude'=>$latitude,'longitude'=>$longitude,'speed'=>$speed,
+                'bearing'=>$bearing,'declination'=>$declination,'sampled_ms'=>$sample,'received_at'=>now_iso()];
             if ($old) statement($db,'DELETE FROM vehicle_live WHERE vehicle_id=?',[$id]);
             insert_row($db,'vehicle_live',['vehicle_id'=>$id,...$fields]);
         }
         $db->commit();
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
     return ['message'=>'Location updated.'];
+}
+
+function live_course(float $fromLat, float $fromLon, float $toLat, float $toLon): ?float {
+    $a=deg2rad($fromLat); $b=deg2rad($toLat);
+    $lon=deg2rad($toLon-$fromLon);
+    $y=sin($lon)*cos($b);
+    $x=cos($a)*sin($b)-sin($a)*cos($b)*cos($lon);
+    $arc=2*asin(min(1,sqrt(sin(($b-$a)/2)**2+cos($a)*cos($b)*sin($lon/2)**2)));
+    if (6_371_000*$arc<10) return null;
+    return fmod(rad2deg(atan2($y,$x))+360,360);
 }
 
 function live_number(mixed $value, float $minimum, float $maximum, string $label): float {
