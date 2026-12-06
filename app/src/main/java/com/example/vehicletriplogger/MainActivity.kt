@@ -261,6 +261,12 @@ class Store(private val context: Context) {
         prefs.edit().putString("motorlog_directory", json.encodeToString(directory)).apply()
     }
 
+    fun failedLogs(): Set<String> = prefs.getStringSet("failed_logs", emptySet()).orEmpty().toSet()
+
+    fun saveFailedLogs(ids: Set<String>) {
+        prefs.edit().putStringSet("failed_logs", ids).apply()
+    }
+
     fun skippedLogs(): Set<String> = prefs.getStringSet("skipped_logs", emptySet()).orEmpty().toSet()
 
     fun saveSkippedLogs(ids: Set<String>) {
@@ -333,12 +339,18 @@ fun VehicleTripLoggerApp() {
     var directory by remember { mutableStateOf(store.motorlogDirectory()) }
     var sentLogs by remember { mutableStateOf(store.sentLogs()) }
     var skippedLogs by remember { mutableStateOf(store.skippedLogs()) }
+    var failedLogs by remember { mutableStateOf(store.failedLogs()) }
+    fun updateFailed(ids: Set<String>) {
+        failedLogs = ids
+        store.saveFailedLogs(ids)
+    }
     fun updateSkipped(ids: Set<String>) {
         skippedLogs = ids
         store.saveSkippedLogs(ids)
     }
     fun markSent(id: String, sent: Boolean) {
         if (id in skippedLogs) updateSkipped(skippedLogs - id)
+        if (id in failedLogs) updateFailed(failedLogs - id)
         sentLogs = if (sent) sentLogs + id else sentLogs - id
         store.saveSentLogs(sentLogs)
     }
@@ -472,6 +484,7 @@ fun VehicleTripLoggerApp() {
                         directory = directory,
                         sentLogs = sentLogs,
                         skippedLogs = skippedLogs,
+                        failedLogs = failedLogs,
                         onDelete = { id ->
                             if (!directory.isRestricted) {
                                 markSent(id, false)
@@ -496,6 +509,7 @@ fun VehicleTripLoggerApp() {
                         inspections = inspections,
                         sentLogs = sentLogs,
                         skippedLogs = skippedLogs,
+                        failedLogs = failedLogs,
                         onNew = {
                             editingInspection = Inspection()
                         },
@@ -510,6 +524,7 @@ fun VehicleTripLoggerApp() {
                         directory = directory,
                         sentLogs = sentLogs,
                         skippedLogs = skippedLogs,
+                        failedLogs = failedLogs,
                         onSave = { entry ->
                             if (fuel.firstOrNull { it.id == entry.id } != entry) markSent(entry.id, false)
                             fuel = listOf(entry) + fuel.filterNot { it.id == entry.id }
@@ -536,7 +551,11 @@ fun VehicleTripLoggerApp() {
                         sentLogs = sentLogs,
                         skippedLogs = skippedLogs,
                         onSent = { markSent(it, true) },
-                        onSkipped = { updateSkipped(skippedLogs + it) },
+                        onSkipped = {
+                            updateSkipped(skippedLogs + it)
+                            updateFailed(failedLogs - it)
+                        },
+                        onFailed = { updateFailed(failedLogs + it) },
                         onRetrySkipped = { updateSkipped(emptySet()) },
                         inspections = inspections,
                         modifier = Modifier.padding(pad)
@@ -553,6 +572,7 @@ fun TripScreen(
     directory: MotorlogDirectory,
     sentLogs: Set<String>,
     skippedLogs: Set<String>,
+    failedLogs: Set<String>,
     onDelete: (String) -> Unit,
     onSave: (Trip) -> Unit,
     modifier: Modifier
@@ -791,7 +811,7 @@ fun TripScreen(
         ) { trip: Trip ->
 
             Card(
-                border = uploadLogBorder(trip.id in sentLogs, trip.id in skippedLogs),
+                border = uploadLogBorder(trip.id in sentLogs, trip.id in skippedLogs, trip.id in failedLogs),
                 onClick = { openTripId = trip.id },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -803,16 +823,16 @@ fun TripScreen(
                 ) {
 
                     Text(
-                        "${trip.date} • ${"%.1f".format(trip.miles)} mi",
+                        "${trip.date} â€¢ ${"%.1f".format(trip.miles)} mi",
                         style = MaterialTheme.typography.titleMedium
                     )
 
                     Text(
-                        "${trip.driver.ifBlank { "No driver" }} • " +
+                        "${trip.driver.ifBlank { "No driver" }} â€¢ " +
                                 trip.purpose.ifBlank { "No purpose" }
                     )
 
-                    UploadLogLabel(trip.id in sentLogs, trip.id in skippedLogs)
+                    UploadLogLabel(trip.id in sentLogs, trip.id in skippedLogs, trip.id in failedLogs)
                     if (trip.vehicleName.isNotBlank()) Text(trip.vehicleName)
                     Row {
                         TextButton(onClick = { openTripId = trip.id }) { Text("View or edit") }
@@ -837,6 +857,7 @@ fun InspectionListScreen(
     inspections: List<Inspection>,
     sentLogs: Set<String>,
     skippedLogs: Set<String>,
+    failedLogs: Set<String>,
     onNew: () -> Unit,
     onOpen: (Inspection) -> Unit,
     modifier: Modifier
@@ -894,7 +915,7 @@ fun InspectionListScreen(
                 }
 
                 Card(
-                    border = uploadLogBorder(inspection.id in sentLogs, inspection.id in skippedLogs),
+                    border = uploadLogBorder(inspection.id in sentLogs, inspection.id in skippedLogs, inspection.id in failedLogs),
                     onClick = {
                         onOpen(inspection)
                     },
@@ -915,13 +936,13 @@ fun InspectionListScreen(
                         )
 
                         Text(
-                            "${inspection.date} • Odometer ${inspection.odometer}"
+                            "${inspection.date} â€¢ Odometer ${inspection.odometer}"
                         )
 
                         Text(
-                            "Failures: $fails • Unchecked: $unset"
+                            "Failures: $fails â€¢ Unchecked: $unset"
                         )
-                        UploadLogLabel(inspection.id in sentLogs, inspection.id in skippedLogs)
+                        UploadLogLabel(inspection.id in sentLogs, inspection.id in skippedLogs, inspection.id in failedLogs)
                     }
                 }
             }
@@ -974,8 +995,8 @@ fun InspectionScreen(
                 )
 
                 Text(
-                    "${inspection.items.count { it.status == "PASS" }} pass • " +
-                            "${inspection.items.count { it.status == "FAIL" }} fail • " +
+                    "${inspection.items.count { it.status == "PASS" }} pass â€¢ " +
+                            "${inspection.items.count { it.status == "FAIL" }} fail â€¢ " +
                             "${inspection.items.count { it.status == "UNSET" }} unchecked"
                 )
             }
@@ -1386,20 +1407,36 @@ fun InspectionRow(
 }
 
 
-@Composable
-internal fun uploadLogBorder(sent: Boolean, skipped: Boolean): BorderStroke? {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.background == Color.Black
-    return when {
-        skipped -> BorderStroke(2.dp, if (dark) colors.tertiary else Color(0xFFD27A19))
-        sent -> BorderStroke(2.dp, if (dark) colors.onSurfaceVariant else Color(0xFF39834D))
-        else -> null
-    }
+private enum class UploadStatus(val label: String, val color: Color, val text: Color) {
+    Sent("Sent to Motorlog", Color(0xFF28783E), Color.White),
+    Pending("Upload pending", Color.White, Color.Black),
+    Failed("Upload failed", Color(0xFFB32032), Color.White),
+    Skipped("Upload skipped", Color(0xFFF2A043), Color.Black)
+}
+
+private fun uploadStatus(sent: Boolean, skipped: Boolean, failed: Boolean) = when {
+    sent -> UploadStatus.Sent
+    skipped -> UploadStatus.Skipped
+    failed -> UploadStatus.Failed
+    else -> UploadStatus.Pending
 }
 
 @Composable
-internal fun UploadLogLabel(sent: Boolean, skipped: Boolean) {
-    if (skipped || sent) {
-        Text(if (skipped) "Upload skipped" else "Sent to Motorlog", style = MaterialTheme.typography.labelMedium)
+internal fun uploadLogBorder(sent: Boolean, skipped: Boolean, failed: Boolean): BorderStroke {
+    val status = uploadStatus(sent, skipped, failed)
+    val borderColor = if (status == UploadStatus.Pending && MaterialTheme.colorScheme.background != Color.Black) {
+        MaterialTheme.colorScheme.outline
+    } else {
+        status.color
+    }
+    return BorderStroke(2.dp, borderColor)
+}
+
+@Composable
+internal fun UploadLogLabel(sent: Boolean, skipped: Boolean, failed: Boolean) {
+    val status = uploadStatus(sent, skipped, failed)
+    Surface(color = status.color, contentColor = status.text, shape = MaterialTheme.shapes.small) {
+        Text(status.label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelMedium)
     }
 }

@@ -52,6 +52,7 @@ fun MotorlogSettings(
     skippedLogs: Set<String>,
     onSent: (String) -> Unit,
     onSkipped: (String) -> Unit,
+    onFailed: (String) -> Unit,
     onRetrySkipped: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -284,6 +285,7 @@ fun MotorlogSettings(
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
+                            onFailed(log.id)
                             throw IllegalStateException("Uploaded $uploaded, skipped $skipped. Stopped at ${log.label}: ${error.message.orEmpty()}", error)
                         }
                         onSent(log.id)
