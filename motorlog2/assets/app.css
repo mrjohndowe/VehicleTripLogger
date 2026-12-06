@@ -65,12 +65,14 @@
 .trip-view-map>svg{display:block;width:100%;height:auto}
 .trip-view-map figcaption{padding:9px 14px;color:var(--muted);font-size:12px}
 .trip-view-map figcaption a{text-decoration:underline}
+.trip-replay{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:0 14px 12px}
+.trip-replay progress{accent-color:var(--primary);height:10px;width:min(260px,100%)}
 .trip-view-notes{padding:16px;margin-top:16px}
 .trip-view-notes h2{margin:0 0 6px;font-size:16px}
 @media print{
  .trip-view{--bg:#fff;--surface:#fff;--ink:#111;--ink-strong:#111;--muted:#444;--line:#ccc;--shadow:none}
  .trip-view-content{padding:0}
- .trip-view .trip-actions{display:none}
+ .trip-view .trip-actions,.trip-view .trip-replay,.trip-view .trip-replay-car{display:none}
  .trip-view .page-heading{margin-bottom:10px}
  .trip-view .page-heading h1{font-size:23px}
  .trip-view-details{grid-template-columns:repeat(3,1fr);gap:7px;padding:8px}

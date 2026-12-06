@@ -76,17 +76,17 @@ function trip_route_map(array $points, bool $live = false, float $rotation = 0, 
       <image x="<?=$x*256-$left?>" y="<?=$y*256-$top?>" width="256" height="256" href="https://tile.openstreetmap.org/<?=$zoom?>/<?=$tileX?>/<?=$y?>.png"/>
       <?php endfor; endfor; ?>
       <?php if (!$live): ?><polyline points="<?=esc($line)?>" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-      <polyline points="<?=esc($line)?>" fill="none" stroke="#1855c8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <polyline data-trip-path points="<?=esc($line)?>" fill="none" stroke="#1855c8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="<?=$sx?>" cy="<?=$sy?>" r="6" fill="#18764a" stroke="#fff" stroke-width="2"/>
       <circle cx="<?=$ex?>" cy="<?=$ey?>" r="4" fill="#b82c38" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
       </g>
-      <?php if ($live): ?>
-      <g transform="translate(<?=$ex?> <?=$ey?>) rotate(<?=$bearing===null?0:$bearing+$rotation?>)">
-        <?php if ($bearing!==null): ?><path d="M0 -27 L-5 -19 H5 Z" fill="#c0172d" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
+      <g<?=$live?'':' data-trip-car class="trip-replay-car"'?> transform="translate(<?=$live?$ex:$sx?> <?=$live?$ey:$sy?>) rotate(<?=$bearing===null?0:$bearing+$rotation?>)">
+        <?php if ($live && $bearing!==null): ?><path d="M0 -27 L-5 -19 H5 Z" fill="#c0172d" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
+        <g<?=$live?'':' transform="scale(.75)"'?>>
         <path d="M-9 -10 L-6 -17 H6 L9 -10 L12 -6 V12 Q12 15 9 15 H-9 Q-12 15 -12 12 V-6Z" fill="#c0172d" stroke="#fff" stroke-width="2"/>
         <path d="M-6 -10 H6 L8 -4 H-8Z M-7 6 H7 V10 H-7Z" fill="#f8fafc"/>
+        </g>
       </g>
-      <?php endif; ?>
     </svg>
     <?php if (!$live): ?><figcaption><?=count($points)?> GPS samples. Green marks the start and red marks the end. <?=trip_map_attribution()?></figcaption><?php endif; ?>
     <?php
@@ -122,7 +122,9 @@ function print_trip_route(PDO $db, int $id): never {
 <?php if ($seconds!==null): ?><div><dt>Duration</dt><dd><?=sprintf('%d:%02d:%02d',intdiv($seconds,3600),intdiv($seconds,60)%60,$seconds%60)?></dd></div><?php endif; ?>
 <?php if ($speed!==null): ?><div><dt>Max speed</dt><dd><?=number_format($unit==='km' ? $speed*3.6 : $speed/0.44704,1)?> <?=$unit==='km' ? 'km/h' : 'mph'?></dd></div><?php endif; ?>
 </dl>
-<?php if ($points): ?><figure class="panel trip-view-map"><?php trip_route_map($points); ?></figure>
+<?php if ($points): ?><figure class="panel trip-view-map"><?php trip_route_map($points); ?>
+<?php if (count($points)>1): ?><div class="trip-replay" data-trip-replay hidden><button type="button" class="btn secondary" data-replay-button>Replay route</button><progress aria-label="Route replay progress" value="0" max="1"></progress></div><?php endif; ?>
+</figure>
 <?php else: ?><p class="muted">No GPS route was recorded for this trip.</p><?php endif; ?>
 <?php if ($trip['notes']!==''): ?><section class="panel trip-view-notes"><h2>Notes</h2><p class="prewrap"><?=esc($trip['notes'])?></p></section><?php endif; ?>
 </main>
