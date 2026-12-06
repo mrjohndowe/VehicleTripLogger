@@ -42,13 +42,13 @@ function shell(){
  const outstanding=ui.data?.vehicles.some(v=>v.inspection.overdue||v.inspection.unresolved);
  return `<div class="shell"><aside id="sidebar" class="sidebar${mobileOpen?' open':''}" aria-label="Main navigation">${brand()}${groups.map(([group,items])=>[group,items.filter(([id])=>canOpen(id))]).filter(([,items])=>items.length).map(([group,items])=>`<div class="side-group"><div class="side-label">${esc(group)}</div><nav aria-label="${esc(group)}">${items.map(([id,ic,label])=>`<a href="#${id}" data-action="nav" data-id="${id}" class="nav-item${ui.page===id?' active':''}" ${ui.page===id?'aria-current="page"':''}>${icon(ic,18)}<span>${esc(label)}</span></a>`).join('')}</nav></div>`).join('')}
  <div class="sidebar-foot"><a class="desktop-link" href="${esc(url('download'))}" download><span class="dl-icon">${icon('download',17)}</span><span><strong>Download Python app</strong><small>Windows desktop</small></span><span class="trail">${icon('upRight',13)}</span></a><button type="button" class="profile" data-action="profile"><span class="avatar">${esc(face(name))}</span><span><strong>${esc(name)}</strong><small>${isAdmin()?'Administrator':'User'}</small></span><span class="muted">${icon('dropdown',14)}</span></button></div></aside>
- <button type="button" class="mobile-backdrop${mobileOpen?' open':''}" data-action="mobile" aria-label="Close navigation"></button><div class="workspace"><header class="topbar"><div class="crumbs"><button type="button" class="icon-btn mobile-menu" data-action="mobile" aria-controls="sidebar" aria-expanded="${mobileOpen}" aria-label="Open navigation">${icon('menu',20)}</button>${ui.page!==home()||history.state?.motorlogBack?backButton:''}<span class="crumb-root">${icon('home',16)}</span><span class="crumb-root">Workspace</span><span class="crumb-root crumb-sep">${icon('right',12)}</span><span class="crumb-now">${esc(pageName())}</span></div><div class="top-tools"><button type="button" class="search-bar" data-action="search" aria-label="Search workspace">${icon('search',15)}<span>Search workspace...</span><kbd>Ctrl K</kbd></button><div class="top-rule"></div><button type="button" class="icon-btn" data-action="theme" aria-label="${mode()==='dark'?'Switch to light mode':'Switch to dark mode'}" title="Toggle theme">${icon(mode()==='dark'?'sun':'moon',18)}</button><button type="button" class="icon-btn" data-action="notifications" aria-label="Inspection notifications" title="Inspection notifications">${icon('bell',18)}${outstanding?'<i class="notification-dot"></i>':''}</button></div></header>
+ <button type="button" class="mobile-backdrop${mobileOpen?' open':''}" data-action="mobile" aria-label="Close navigation"></button><div class="workspace"><header class="topbar"><div class="crumbs"><button type="button" class="icon-btn mobile-menu" data-action="mobile" aria-controls="sidebar" aria-expanded="${mobileOpen}" aria-label="Open navigation">${icon('menu',20)}</button>${ui.page!==home()||history.state?.motorlogBack?backButton:''}<span class="crumb-root">${icon('home',16)}</span><span class="crumb-root">Workspace</span><span class="crumb-root crumb-sep">${icon('right',12)}</span><span class="crumb-now">${esc(pageName())}</span></div><div class="top-tools">${browserShare?btn('Stop GPS sharing','liveStop',{small:true}):''}<button type="button" class="search-bar" data-action="search" aria-label="Search workspace">${icon('search',15)}<span>Search workspace...</span><kbd>Ctrl K</kbd></button><div class="top-rule"></div><button type="button" class="icon-btn" data-action="theme" aria-label="${mode()==='dark'?'Switch to light mode':'Switch to dark mode'}" title="Toggle theme">${icon(mode()==='dark'?'sun':'moon',18)}</button><button type="button" class="icon-btn" data-action="notifications" aria-label="Inspection notifications" title="Inspection notifications">${icon('bell',18)}${outstanding?'<i class="notification-dot"></i>':''}</button></div></header>
  <main id="main" class="content">${offline?`<div style="margin-bottom:12px">${banner(offline,'warn')}${btn('Retry connection','refresh',{iconName:'refresh',small:true})}</div>`:''}${ui.data?pages[ui.page]():offline?block('Workspace unavailable','',empty('refresh','Could not reach Motorlog','Try again when the website is back online.',btn('Retry','refresh',{iconName:'refresh',style:'primary'}))):`<div class="loading-block"><i class="spinner"></i> Loading workspace…</div>`}${ui.data?`<footer class="workspace-foot"><span>${esc(ui.data.settings.site_name)} · Vehicle workspace</span><span>${ui.data.demo?'Demo workspace · ':''}v${esc(ui.data.version)}</span></footer>`:''}</main></div></div>`;
 }
 function render(){root.innerHTML=shell();updateWorkspaceClock();root.setAttribute('aria-busy',String(!ui.data&&!offline));bindFilters(root);if(ui.page==='settings'&&ui.data)void loadTokens();if(ui.page==='live')void loadLive();if(ui.page==='accounts')void loadAccounts();}
 ui.render=render;
 ui.refresh=async (manual=false)=>{
- try{const response=await api('state');ui.data=response;if(!canOpen(ui.page))ui.page=home();offline='';render();if(manual)toast('Workspace refreshed.');if(!updatesStarted){updatesStarted=true;void checkUpdates(false);}}
+ try{const response=await api('state');ui.data=response;if(!canOpen(ui.page))ui.page=home();offline='';render();resumeBrowserShare();if(manual)toast('Workspace refreshed.');if(!updatesStarted){updatesStarted=true;void checkUpdates(false);}}
  catch(e){offline=e.message;render();if(manual)toast(e.message,'bad');}
 };
 function jump(label,page){return `<button type="button" class="link-button" data-action="nav" data-id="${page}">${esc(label)} ${icon('arrow',15)}</button>`;}
@@ -80,7 +80,11 @@ a.search=()=>{
 };
 a.notifications=()=>{const list=(ui.data?.vehicles||[]).filter(v=>v.inspection.unresolved||v.inspection.overdue);dialog('Inspection notifications','Overdue weekly sheets and unresolved findings.',`<div class="modal-body">${list.length?list.map(v=>`<div class="issue-box"><strong>${esc(v.name)}</strong><p class="tiny muted">${[v.inspection.overdue?'This week’s inspection is missing':'',v.inspection.unresolved?`${v.inspection.unresolved} unresolved finding(s)`:''].filter(Boolean).join(' · ')}</p></div>`).join('')+'<div class="buttons" style="margin-top:10px">'+btn('Open inspections','nav',{data:'inspections',iconName:'arrow',style:'primary'})+'</div>':empty('checkCircle','All clear here','There are no outstanding notifications.')}</div>`);};
 a.profile=()=>{const name=ui.data?.actor.display_name||boot.actor?.display_name||'';dialog(name,isAdmin()?'Workspace administrator':'Workspace user',`<div class="modal-body"><div class="buttons">${btn('Settings','nav',{data:'settings',iconName:'settings'})}${btn('Sign out','logout',{iconName:'logout'})}</div></div>`);};
-a.logout=async()=>{await api('logout',{}, {data:{}});window.location.replace(location.pathname);};
+a.logout=async()=>{
+ shareSigningOut=true;
+ try{await stopBrowserShare(false);await api('logout',{}, {data:{}});window.location.replace(location.pathname);}
+ catch(e){shareSigningOut=false;throw e;}
+};
 
 function settings(){
  if(!isAdmin())return heading('Settings','Manage your app connection and appearance.')+
@@ -97,16 +101,106 @@ function live(){
  const options=[['true','True north up'],['magnetic','Magnetic north up'],['heading','Heading up'],['manual','Manual rotation']];
  const saved=localGet('live.orientation')||'true';
  const controls=`<div class="buttons">${field('live_orientation','Map orientation',saved,{choices:options,first:null})}${saved==='manual'?field('live_rotation','Rotation degrees',localGet('live.rotation')||'0',{type:'number',attrs:'min="0" max="359" step="1"'}):''}</div>`;
- return heading('Live view','Location and speed from phones sharing an active recording.',controls)+
+ const choices=ui.data.vehicles.map(v=>[v.id,v.name]);
+ const sharePanel=`<div class="modal-body"><div class="buttons">${browserShare?btn('Stop sharing','liveStop'):field('share_vehicle','Vehicle',ui.filters.liveVehicle??choices[0]?.[0],{choices,first:null})+btn('Enable GPS sharing','liveShare',{style:'primary',iconName:'pin',disabled:!choices.length})}</div><p class="muted" data-share-status role="status">${esc(browserShare?.status||'Motorlog requests GPS automatically when it knows your vehicle. Signed-in Motorlog users can see your shared location.')}</p></div>`;
+ return heading('Live view','Location and speed from the Android app or a sharing browser.',controls)+
+  block('Share from this device','',sharePanel)+
   block('Vehicle locations','',`<div class="modal-body" data-live>Loading vehicle locations…</div>`);
 }
 root.addEventListener('change',e=>{
+ if(e.target.name==='share_vehicle')ui.filters.liveVehicle=Number(e.target.value);
  if(e.target.name==='live_orientation'){localSet('live.orientation',e.target.value);render();}
  if(e.target.name==='live_rotation'){
   const rotation=Number(e.target.value);
   if(Number.isInteger(rotation)&&rotation>=0&&rotation<360){localSet('live.rotation',rotation);render();}
  }
 });
+let browserShare=null;
+let shareStarting=false;
+let shareSigningOut=false;
+let shareEnabled=false;
+const browserShareKey=()=>`live.gps:${location.pathname}:${ui.data?.actor?.id}`;
+
+async function resumeBrowserShare(){
+ if(browserShare||shareStarting||shareSigningOut||document.hidden||!ui.data||!window.isSecureContext||!navigator.geolocation)return;
+ const preference=localGet(browserShareKey());
+ if(preference==='off')return;
+ const id=Number(preference||(ui.data.vehicles.length===1?ui.data.vehicles[0].id:0));
+ if(!id||!vehicle(id))return;
+ shareStarting=true;
+ try{
+  const permission=await navigator.permissions?.query({name:'geolocation'});
+  if(permission?.state!=='denied'&&!document.hidden&&!browserShare&&!shareSigningOut&&localGet(browserShareKey())===preference)startBrowserShare(id);
+ }catch{/* The Live view control remains available when the permission API is unsupported. */}
+ finally{shareStarting=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void resumeBrowserShare();});
+function shareStatus(session,message){
+ if(browserShare!==session)return;
+ session.status=message;
+ const status=$('[data-share-status]',root);
+ if(status)status.textContent=message;
+}
+a.liveShare=()=>{
+ if(browserShare)return;
+ if(!window.isSecureContext||!navigator.geolocation){
+  toast('Open Motorlog over HTTPS on this phone to use its GPS.','bad');return;
+ }
+ const selected=$('[name="share_vehicle"]',root);
+ if(!selected?.value)return;
+ startBrowserShare(Number(selected.value));
+};
+function startBrowserShare(id){
+ ui.filters.liveVehicle=id;
+ const session={id,status:'Waiting for browser location permission and a GPS fix.',sample:null,timer:null,request:null};
+ browserShare=session;
+ render();
+ function next(){
+  if(browserShare===session)session.timer=window.setTimeout(poll,10000);
+ }
+ function poll(){
+  if(browserShare!==session)return;
+  if(document.hidden){shareStatus(session,'GPS sharing pauses while this tab is hidden.');next();return;}
+  navigator.geolocation.getCurrentPosition(position=>{
+   if(browserShare!==session)return;
+   if(document.hidden){next();return;}
+   const {latitude,longitude,speed,heading}=position.coords;
+   const sample=Math.trunc(position.timestamp);
+   const data={vehicle_id:id,sampled_ms:sample,latitude,longitude,
+    speed:Number.isFinite(speed)&&speed>=0&&speed<=200?speed:null,
+    bearing:Number.isFinite(heading)&&heading>=0&&heading<360?heading:null};
+   session.request=api('live',{},{data,signal:AbortSignal.timeout(9000)}).then(result=>{
+    if(result.published)session.sample=sample;
+    if(browserShare===session){localSet(browserShareKey(),id);}
+    shareStatus(session,'GPS sharing active. Keep this tab open for updates.');
+    void loadLive();
+   }).catch(e=>shareStatus(session,e.message)).finally(next);
+  },error=>{
+   if(browserShare!==session)return;
+   if(error.code===1){
+    browserShare=null;localSet(browserShareKey(),'off');render();toast('Location permission was denied. Allow it in your browser to share GPS.','bad');return;
+   }
+   shareStatus(session,'Waiting for a GPS fix. Motorlog will retry.');
+   next();
+  },{enableHighAccuracy:true,maximumAge:0,timeout:10000});
+ }
+ poll();
+}
+a.liveStop=()=>stopBrowserShare(true);
+async function stopBrowserShare(disableAutoStart){
+ if(disableAutoStart)localSet(browserShareKey(),'off');
+ const session=browserShare;
+ if(!session)return;
+ browserShare=null;
+ window.clearTimeout(session.timer);
+ render();
+ await session.request;
+ if(session.sample!==null){
+  try{await api('live-stop',{},{data:{vehicle_id:session.id,sampled_ms:session.sample}});}
+  catch(e){toast('Sharing stopped on this device. The last location will expire shortly.','bad');return;}
+ }
+ if(ui.page==='live')void loadLive();
+}
 let liveRequest=false;
 async function loadLive(){
  const panel=$('[data-live]',root);

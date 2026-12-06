@@ -51,6 +51,7 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
     $speed=isset($data['speed']) ? live_number($data['speed'],0,200,'Speed') : null;
     $bearing=isset($data['bearing']) ? live_number($data['bearing'],0,360,'Bearing') : null;
     $declination=isset($data['declination']) ? live_number($data['declination'],-180,180,'Magnetic declination') : null;
+    $published=false;
     $db->beginTransaction();
     try {
         $db->exec('UPDATE app_settings SET id=id WHERE id=1');
@@ -66,10 +67,11 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
                 'bearing'=>$bearing,'declination'=>$declination,'sampled_ms'=>$sample,'received_at'=>now_iso()];
             if ($old) statement($db,'DELETE FROM vehicle_live WHERE vehicle_id=?',[$id]);
             insert_row($db,'vehicle_live',['vehicle_id'=>$id,...$fields]);
+            $published=true;
         }
         $db->commit();
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
-    return ['message'=>'Location updated.'];
+    return ['message'=>'Location received.','published'=>$published];
 }
 
 function live_course(float $fromLat, float $fromLon, float $toLat, float $toLon): ?float {

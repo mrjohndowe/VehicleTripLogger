@@ -13,7 +13,7 @@ ini_set('display_errors','0');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
 header('Referrer-Policy: same-origin');
-header('Permissions-Policy: camera=(), geolocation=(), microphone=()');
+header('Permissions-Policy: camera=(), geolocation=(self), microphone=()');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'");
 header('Cache-Control: no-store, private');
 
@@ -78,6 +78,13 @@ try {
     if ($method==='POST' && $route==='live') {
         $actor=request_actor($db,true); [$data]=payload();
         send_json(['ok'=>true,...save_live_vehicle($db,$actor,$data)]);
+    }
+    if ($method==='POST' && $route==='live-stop') {
+        $actor=request_actor($db,true); [$data]=payload();
+        $vehicle=id_field($data['vehicle_id'] ?? null,'Vehicle');
+        $sample=integer_field($data['sampled_ms'] ?? null,'Location sample time',1,253402300799999);
+        statement($db,'DELETE FROM vehicle_live WHERE vehicle_id=? AND user_id=? AND sampled_ms=?',[$vehicle,(int)$actor['id'],$sample]);
+        send_json(['ok'=>true]);
     }
     if ($method==='POST' && $route==='save') {
         $actor=request_actor($db,true); [$d,$raw]=payload();
