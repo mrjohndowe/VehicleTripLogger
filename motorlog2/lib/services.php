@@ -54,8 +54,18 @@ function github_read(string $repo, string $route): array {
     $headers=['Accept: application/vnd.github+json','X-GitHub-Api-Version: 2022-11-28'];
     $token=getenv('MOTORLOG_GITHUB_TOKEN');
     if (is_string($token) && preg_match('/^[A-Za-z0-9_]+$/D',$token)) $headers[]='Authorization: Bearer '.$token;
+    $url='https://api.github.com/repos/'.$repo.$route;
+    if (!function_exists('curl_init')) {
+        $headers[]='User-Agent: Motorlog-Release-Checker';
+        $context=stream_context_create(['http'=>['header'=>implode("\r\n",$headers),'timeout'=>4,'ignore_errors'=>true,'follow_location'=>0],
+            'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
+        $body=@file_get_contents($url,false,$context,0,2_000_001);
+        $responseHeaders=function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? []);
+        if (!is_string($body) || strlen($body)>2_000_000 || !preg_match('/^HTTP\/\S+ (\d+)/',$responseHeaders[0] ?? '',$status)) return [0,[]];
+        return [(int)$status[1],json_array($body)];
+    }
     $raw='';
-    $curl=curl_init('https://api.github.com/repos/'.$repo.$route);
+    $curl=curl_init($url);
     $options=[CURLOPT_USERAGENT=>'Motorlog-Release-Checker',CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>4,
         CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
         CURLOPT_WRITEFUNCTION=>static function ($handle,string $chunk) use (&$raw): int {
