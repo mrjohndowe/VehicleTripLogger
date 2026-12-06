@@ -51,15 +51,22 @@ function release_candidate(array $r, string $repo): ?array {
     return null;
 }
 function github_read(string $repo, string $route): array {
-    $headers="User-Agent: Motorlog-Release-Checker\r\nAccept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
+    $headers=['Accept: application/vnd.github+json','X-GitHub-Api-Version: 2022-11-28'];
     $token=getenv('MOTORLOG_GITHUB_TOKEN');
-    if (is_string($token) && preg_match('/^[A-Za-z0-9_]+$/D',$token)) $headers.="Authorization: Bearer $token\r\n";
-    $ctx=stream_context_create(['http'=>['method'=>'GET','follow_location'=>0,'timeout'=>4,'ignore_errors'=>true,'header'=>$headers],
-        'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
-    $raw=@file_get_contents('https://api.github.com/repos/'.$repo.$route,false,$ctx,0,2_000_000);
-    $status=0;
-    foreach (($http_response_header ?? []) as $h) if (preg_match('/^HTTP\/\S+ (\d+)/',$h,$m)) $status=(int)$m[1];
-    return [$status,is_string($raw) ? json_array($raw) : []];
+    if (is_string($token) && preg_match('/^[A-Za-z0-9_]+$/D',$token)) $headers[]='Authorization: Bearer '.$token;
+    $raw='';
+    $curl=curl_init('https://api.github.com/repos/'.$repo.$route);
+    $options=[CURLOPT_USERAGENT=>'Motorlog-Release-Checker',CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>4,
+        CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
+        CURLOPT_WRITEFUNCTION=>static function ($handle,string $chunk) use (&$raw): int {
+            if (strlen($raw)+strlen($chunk)>2_000_000) return 0;
+            $raw.=$chunk;
+            return strlen($chunk);
+        }];
+    if (PHP_OS_FAMILY==='Windows' && defined('CURLSSLOPT_NATIVE_CA')) $options[CURLOPT_SSL_OPTIONS]=CURLSSLOPT_NATIVE_CA;
+    curl_setopt_array($curl,$options);
+    if (curl_exec($curl)===false) return [0,[]];
+    return [(int)curl_getinfo($curl,CURLINFO_RESPONSE_CODE),json_array($raw)];
 }
 function latest_motorlog_release(string $repo): array {
     [$status,$refs]=github_read($repo,'/git/matching-refs/tags/motorlog-v');
@@ -93,17 +100,23 @@ function updates_check(PDO $db, bool $manual): array {
         $saved=is_file($cache) ? json_array(file_get_contents($cache) ?: '') : [];
         $age=time()-(int)($saved['checked'] ?? 0);
         $ttl=$manual ? 60 : (($saved['state'] ?? '')==='offline' ? 300 : 3600);
-        if (!$saved || $age >= $ttl) {
+        $hasToken=(bool)getenv('MOTORLOG_GITHUB_TOKEN');
+        if (!$saved || $age >= $ttl || ($saved['authenticated'] ?? null)!==$hasToken || ($manual && in_array($saved['state'] ?? '',['offline','access_denied'],true))) {
             [$status,$latest]=latest_motorlog_release($repo);
-            $state=$latest ? 'release' : ($status===200 || $status===404 ? 'not_found' : 'offline');
-            $saved=['checked'=>time(),'state'=>$state,'latest'=>$latest];
+            $state=$latest ? 'release' : match ($status) {
+                200=>'not_found',
+                401,404=>'access_denied',
+                default=>'offline',
+            };
+            $saved=['checked'=>time(),'state'=>$state,'latest'=>$latest,'authenticated'=>$hasToken];
             atomic_private($cache,json_text($saved));
         }
     } finally { if ($guard) { flock($guard,LOCK_UN); fclose($guard); } }
     $latest=$saved['latest'] ?? null; $available=$latest && release_version($installed) && version_compare($latest['version'],release_version($installed),'>');
     $message=match ($saved['state']) {
       'release'=>$available ? 'A newer stable release is available.' : 'You’re on the latest available stable release.',
-      'not_found'=>'No published Motorlog2 release was found, or the repository is inaccessible.',
+      'not_found'=>'GitHub is reachable, but no published Motorlog2 release with a website ZIP was found.',
+      'access_denied'=>$hasToken ? 'GitHub denied access. Check the repository name and the server token’s read access.' : 'GitHub denied access. For a private repository, set MOTORLOG_GITHUB_TOKEN on the server.',
       default=>'GitHub could not be reached. Your workspace is unaffected; try again later.',
     };
     return [...$base,'latest'=>$latest,'available'=>(bool)$available,'state'=>$saved['state'],'message'=>$message];
