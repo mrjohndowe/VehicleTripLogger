@@ -123,7 +123,19 @@ function print_trip_route(PDO $db, int $id): never {
 <?php if ($speed!==null): ?><div><dt>Max speed</dt><dd><?=number_format($unit==='km' ? $speed*3.6 : $speed/0.44704,1)?> <?=$unit==='km' ? 'km/h' : 'mph'?></dd></div><?php endif; ?>
 </dl>
 <?php if ($points): ?><figure class="panel trip-view-map"><?php trip_route_map($points); ?>
-<?php if (count($points)>1): ?><div class="trip-replay" data-trip-replay hidden><button type="button" class="btn secondary" data-replay-button>Replay route</button><progress aria-label="Route replay progress" value="0" max="1"></progress></div><?php endif; ?>
+<?php if (count($points)>1): ?>
+<div class="trip-replay-telemetry" data-replay-telemetry hidden>
+    <strong data-replay-speed>Speed unavailable</strong>
+    <span data-replay-direction>Course unavailable</span>
+    <small data-replay-time></small>
+</div>
+<div class="trip-replay" data-trip-replay data-samples="<?=esc(json_text($points))?>" data-unit="<?=esc($unit)?>" data-timezone="<?=esc(WORKSPACE_TIMEZONE)?>" hidden>
+    <button type="button" class="btn secondary" data-replay-button>Replay route</button>
+    <label>Playback <select data-replay-rate><option value="auto">Up to 20 seconds</option><option value="1">Real time</option><option value="5">5×</option><option value="15">15×</option><option value="60">60×</option></select></label>
+    <progress aria-label="Route replay progress" value="0" max="1"></progress>
+    <span data-replay-elapsed></span>
+</div>
+<?php endif; ?>
 </figure>
 <?php else: ?><p class="muted">No GPS route was recorded for this trip.</p><?php endif; ?>
 <?php if ($trip['notes']!==''): ?><section class="panel trip-view-notes"><h2>Notes</h2><p class="prewrap"><?=esc($trip['notes'])?></p></section><?php endif; ?>
