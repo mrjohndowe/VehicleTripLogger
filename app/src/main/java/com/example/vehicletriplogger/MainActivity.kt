@@ -666,11 +666,20 @@ fun TripScreen(
                     )
                 }
 
-                TripRecordingControls(selectedVehicle?.id)
-                TextButton(onClick = { scope.launch { listState.animateScrollToItem(1) } }) {
-                    Text("View previous trips")
+                if (directory.drivers.isNotEmpty()) {
+                    MotorlogPicker("Choose driver", selectedDriver, directory.drivers, { it.label }, true) {
+                        driverId = it.id
+                        driver = it.label
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
+                if (directory.drivers.isEmpty()) {
+                    OutlinedTextField(
+                        value = driver,
+                        onValueChange = { driver = it; driverId = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Driver") }
+                    )
+                }
 
                 if (directory.vehicles.isNotEmpty()) {
                     MotorlogPicker("Choose vehicle", selectedVehicle, directory.vehicles, { it.label }, true) {
@@ -678,18 +687,18 @@ fun TripScreen(
                         end = ""
                     }
                 }
-                if (directory.drivers.isNotEmpty()) {
-                    MotorlogPicker("Choose driver", selectedDriver, directory.drivers, { it.label }, true) {
-                        driverId = it.id
-                        driver = it.label
-                    }
+                TripRecordingControls(selectedVehicle?.id) {
+                    scope.launch { listState.animateScrollToItem(1) }
                 }
-                OutlinedTextField(
-                    value = driver,
-                    onValueChange = { driver = it; driverId = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Driver") }
-                )
+
+                if (directory.drivers.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = driver,
+                        onValueChange = { driver = it; driverId = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Driver") }
+                    )
+                }
 
                 OutlinedTextField(
                     value = purpose,
