@@ -94,6 +94,7 @@ try {
         case 'live-map':
             $point=live_vehicles($db,id_field($_GET['vehicle_id'] ?? null,'Vehicle'))[0] ?? null;
             header('Content-Type: text/html; charset=utf-8');
+            header('Referrer-Policy: strict-origin-when-cross-origin');
             header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'unsafe-inline'; frame-ancestors 'self'");
             echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><style>body{margin:0;font:14px system-ui;color-scheme:light dark}figure{margin:0}svg{display:block;width:100%;height:260px}figcaption{padding:.3rem}</style><body>';
             if ($point) { echo '<figure>'; trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true); echo '</figure>'; }
