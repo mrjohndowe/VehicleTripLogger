@@ -82,7 +82,7 @@ if (replay) {
         }
 
         function tick(time) {
-            const multiplier = rate.value === 'auto' ? Math.max(1,duration / 20_000) : Number(rate.value);
+            const multiplier = rate.value === 'auto' ? Math.max(0.5,duration / 40_000) : Number(rate.value);
             if (lastTime !== null) elapsed = Math.min(duration,elapsed + (time - lastTime) * multiplier);
             lastTime = time;
             draw();

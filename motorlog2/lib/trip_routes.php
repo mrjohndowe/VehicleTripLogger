@@ -131,7 +131,7 @@ function print_trip_route(PDO $db, int $id): never {
 </div>
 <div class="trip-replay" data-trip-replay data-samples="<?=esc(json_text($points))?>" data-unit="<?=esc($unit)?>" data-timezone="<?=esc(WORKSPACE_TIMEZONE)?>" hidden>
     <button type="button" class="btn secondary" data-replay-button>Replay route</button>
-    <label>Playback <select data-replay-rate><option value="auto">Up to 20 seconds</option><option value="1">Real time</option><option value="5">5×</option><option value="15">15×</option><option value="60">60×</option></select></label>
+    <label>Playback <select data-replay-rate><option value="auto">Up to 40 seconds</option><option value="0.5">½×</option><option value="1">Real time</option><option value="5">5×</option><option value="15">15×</option><option value="60">60×</option></select></label>
     <progress aria-label="Route replay progress" value="0" max="1"></progress>
     <span data-replay-elapsed></span>
 </div>
