@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 function tables(PDO $db): array {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -78,6 +78,9 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
                     if (!in_array($column,sql_columns($db,'vehicle_live'),true)) $db->exec("ALTER TABLE vehicle_live ADD COLUMN $column DOUBLE NULL");
                 }
             }
+            if ($v === 6) {
+                $create('user_vehicles', 'user_id INTEGER NOT NULL, vehicle_id INTEGER NOT NULL, PRIMARY KEY (user_id,vehicle_id), FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)');
+            }
             $stmt = $db->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
             $stmt->execute([$v, gmdate('Y-m-d\TH:i:s\Z')]);
             if ($sqlite) $db->commit();
@@ -89,5 +92,5 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
 }
 
 function known_install_tables(): array {
-    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live'];
+    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live','user_vehicles'];
 }

@@ -161,14 +161,22 @@ function write_settings(PDO $db, string $action, array $d): array {
 function workspace_state(PDO $db, array $actor): array {
     $fleet=fleet_state($db);
     $admin=is_admin($actor);
+    $inspections=document_list($db,'inspection');
     if (!$admin) {
+        $assigned=assigned_vehicles($db,(int)$actor['id']);
+        $visible=static fn($row)=>in_array((int)$row['vehicle_id'],$assigned,true);
+        $fleet['vehicles']=array_values(array_filter($fleet['vehicles'],static fn($row)=>in_array((int)$row['id'],$assigned,true)));
+        $fleet['trips']=array_values(array_filter($fleet['trips'],$visible));
+        $inspections=array_values(array_filter($inspections,$visible));
+        $fleet['totals']['trip_count']=count($fleet['trips']);
+        $fleet['totals']['distance']=array_sum(array_column($fleet['trips'],'distance'));
         foreach (['expenses','invoices','mechanics'] as $key) $fleet[$key]=[];
         unset($fleet['totals']['debt'],$fleet['totals']['expenses']);
         foreach ($fleet['drivers'] as &$driver) $driver=array_intersect_key($driver,array_flip(['id','name','active']));
         unset($driver);
     }
     return [...$fleet, 'live_tracking'=>true,'trip_routes'=>true,'trip_metrics'=>true, 'version'=>installed_version(),'actor'=>$actor,'today'=>today_iso(),'week_start'=>monday(today_iso()),
-      'inspections'=>document_list($db,'inspection'),'sales'=>$admin?document_list($db,'sale'):[],'templates'=>$admin?template_list($db):[],'demo'=>preview_mode(),
+      'inspections'=>$inspections,'sales'=>$admin?document_list($db,'sale'):[],'templates'=>$admin?template_list($db):[],'demo'=>preview_mode(),
       'options'=>['categories'=>EXPENSE_CATEGORIES,'record_kinds'=>RECORD_KINDS,'views'=>VIEW_TYPES,'checklist'=>MOBILE_CHECKLIST,'legacy_checklist'=>CHECKLIST,'results'=>RESULTS,'issue_states'=>ISSUE_STATES,
           'currencies'=>CURRENCIES,'disclosures'=>DISCLOSURES,'titles'=>TITLE_STATES,'warranties'=>WARRANTY_STATES,'payment_states'=>PAYMENT_STATES]];
 }
@@ -190,6 +198,18 @@ function save_resource(PDO $db, array $actor, array $payload): array {
             default=>false,
         };
         if (!$allowed) require_admin($actor);
+        if ($entity==='trip') require_vehicle_access($db,$actor,id_field($d['vehicle_id'] ?? null,'Vehicle'));
+        if ($entity==='inspection') {
+            $id=id_field($d['id'] ?? null,'Inspection',false);
+            if ($id) require_vehicle_access($db,$actor,document_row($db,$id,'inspection')['vehicle_id']);
+            if (!$id || $action!=='revise') require_vehicle_access($db,$actor,id_field($d['vehicle_id'] ?? null,'Vehicle'));
+        }
+        if ($entity==='issue' || $entity==='photo') {
+            $id=$entity==='issue'
+                ? (int)require_row($db,'inspection_issues',id_field($d['id'] ?? null,'Finding'),'Finding')['document_id']
+                : id_field($d['owner_id'] ?? null,'Inspection');
+            require_vehicle_access($db,$actor,document_row($db,$id,'inspection')['vehicle_id']);
+        }
     }
     return match ($entity) {
         'account'=>write_account($db,$actor,$action,$d),'vehicle'=>write_vehicle($db,$action,$d),'trip'=>write_trip($db,$action,$d),'expense'=>write_expense($db,$action,$d),
@@ -201,10 +221,14 @@ function save_resource(PDO $db, array $actor, array $payload): array {
         default=>fail('Unknown resource.',404,'not_found'),
     };
 }
-function export_csv(PDO $db, string $entity, array $q): never {
+function export_csv(PDO $db, string $entity, array $q, array $actor): never {
     $state=fleet_state($db); $isTrip=$entity==='trip';
     $date=$isTrip?'trip_date':'expense_date';
     $list=filter_fleet_rows($state[$isTrip?'trips':'expenses'],$q,$date);
+    if (!is_admin($actor)) {
+        $assigned=assigned_vehicles($db,(int)$actor['id']);
+        $list=array_filter($list,static fn($row)=>in_array((int)$row['vehicle_id'],$assigned,true));
+    }
     $unit=$state['settings']['unit']; $currency=$state['settings']['currency'];
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="motorlog-'.$entity.'s.csv"');

@@ -7,6 +7,22 @@ function require_admin(array $actor): void {
     if (!is_admin($actor)) fail('This action requires an administrator.',403,'forbidden');
 }
 
+function assigned_vehicles(PDO $db, int $user): array {
+    return array_map('intval',array_column(rows($db,'SELECT vehicle_id FROM user_vehicles WHERE user_id=? ORDER BY vehicle_id',[$user]),'vehicle_id'));
+}
+
+function require_vehicle_access(PDO $db, array $actor, mixed $vehicle): void {
+    if (!is_admin($actor) && !in_array((int)$vehicle,assigned_vehicles($db,(int)$actor['id']),true)) {
+        fail('This vehicle is not assigned to your account.',403,'vehicle_forbidden');
+    }
+}
+
+function account_list(PDO $db): array {
+    $accounts=rows($db,'SELECT id,username,display_name,role,enabled FROM users ORDER BY display_name,id');
+    foreach ($accounts as &$account) $account['vehicle_ids']=assigned_vehicles($db,(int)$account['id']);
+    return $accounts;
+}
+
 function write_account(PDO $db, array $actor, string $action, array $data): array {
     require_admin($actor);
     if (!in_array($action,['create','update'],true)) fail('Unknown account action.',400);
@@ -18,6 +34,11 @@ function write_account(PDO $db, array $actor, string $action, array $data): arra
         fail('Enter a password between 12 and 72 bytes.');
     }
     $fields=['display_name'=>$name,'role'=>$role];
+    $vehicles=$data['vehicle_ids'] ?? null;
+    if ($vehicles!==null) {
+        if (!is_array($vehicles) || !array_is_list($vehicles)) fail('Choose the vehicles assigned to this account.');
+        $vehicles=array_unique(array_map(static fn($vehicle)=>vehicle_link($db,$vehicle),$vehicles));
+    }
     if ($password!=='') $fields['password_hash']=password_hash($password,PASSWORD_DEFAULT);
     if ($action==='create') {
         $username=strtolower(text_field($data['username'] ?? '', 'Username',100,true));
@@ -31,6 +52,13 @@ function write_account(PDO $db, array $actor, string $action, array $data): arra
         if ($id===(int)$actor['id'] && ($role!=='admin' || !$fields['enabled'])) fail('You cannot disable your own account or remove your own administrator role.');
         update_row($db,'users',$id,$fields);
         if (!$fields['enabled'] || $password!=='') statement($db,'UPDATE api_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL',[now_iso(),$id]);
+    }
+    if ($vehicles!==null) {
+        statement($db,'DELETE FROM user_vehicles WHERE user_id=?',[$id]);
+        foreach ($vehicles as $vehicle) insert_row($db,'user_vehicles',['user_id'=>$id,'vehicle_id'=>$vehicle]);
+    }
+    if ($role==='user') {
+        statement($db,'DELETE FROM vehicle_live WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM user_vehicles WHERE user_id=? AND vehicle_id=vehicle_live.vehicle_id)',[$id,$id]);
     }
     return ['id'=>$id,'message'=>'Account saved.'];
 }
@@ -57,6 +85,7 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
         $db->exec('UPDATE app_settings SET id=id WHERE id=1');
         $active=require_row($db,'users',(int)$actor['id'],'Account');
         if (!(int)$active['enabled']) fail('This account is disabled.',403,'forbidden');
+        require_vehicle_access($db,$active,$id);
         $old=one($db,'SELECT * FROM vehicle_live WHERE vehicle_id=?',[$id]);
         if (!$old || (int)$old['sampled_ms']<$sample) {
             if ($bearing===null && $old && (int)$old['user_id']===(int)$actor['id'] &&

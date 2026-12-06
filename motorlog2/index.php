@@ -96,10 +96,18 @@ try {
     switch ($route) {
         case 'accounts':
             require_admin($actor);
-            send_json(['ok'=>true,'accounts'=>rows($db,'SELECT id,username,display_name,role,enabled FROM users ORDER BY display_name,id')]);
-        case 'live': send_json(['ok'=>true,'locations'=>live_vehicles($db)]);
+            send_json(['ok'=>true,'accounts'=>account_list($db)]);
+        case 'live':
+            $locations=live_vehicles($db);
+            if (!is_admin($actor)) {
+                $assigned=assigned_vehicles($db,(int)$actor['id']);
+                $locations=array_values(array_filter($locations,static fn($row)=>in_array((int)$row['vehicle_id'],$assigned,true)));
+            }
+            send_json(['ok'=>true,'locations'=>$locations]);
         case 'live-map':
-            $point=live_vehicles($db,id_field($_GET['vehicle_id'] ?? null,'Vehicle'))[0] ?? null;
+            $vehicle=id_field($_GET['vehicle_id'] ?? null,'Vehicle');
+            require_vehicle_access($db,$actor,$vehicle);
+            $point=live_vehicles($db,$vehicle)[0] ?? null;
             header('Content-Type: text/html; charset=utf-8');
             header('Referrer-Policy: strict-origin-when-cross-origin');
             header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'unsafe-inline'; frame-ancestors 'self'");
@@ -136,13 +144,18 @@ try {
         case 'document':
             $record=document_row($db,id_field($_GET['id'] ?? null,'Document'));
             if ($record['doc_type']!=='inspection') require_admin($actor);
+            require_vehicle_access($db,$actor,$record['vehicle_id']);
             send_json(['ok'=>true,'document'=>document_pack($db,$record)]);
-        case 'trip-view': print_trip_route($db,id_field($_GET['id'] ?? null,'Trip'));
-        case 'trip-csv': export_csv($db,'trip',$_GET);
-        case 'expense-csv': require_admin($actor); export_csv($db,'expense',$_GET);
+        case 'trip-view':
+            $trip=require_row($db,'trips',id_field($_GET['id'] ?? null,'Trip'),'Trip');
+            require_vehicle_access($db,$actor,$trip['vehicle_id']);
+            print_trip_route($db,(int)$trip['id']);
+        case 'trip-csv': export_csv($db,'trip',$_GET,$actor);
+        case 'expense-csv': require_admin($actor); export_csv($db,'expense',$_GET,$actor);
         case 'image':
             $pic=photo_file($db,id_field($_GET['id'] ?? null,'Photo'));
             if ($pic['owner_kind']!=='inspection') require_admin($actor);
+            else require_vehicle_access($db,$actor,document_row($db,(int)$pic['owner_id'],'inspection')['vehicle_id']);
             header('Content-Type: '.$pic['mime']); header('Content-Length: '.filesize($pic['path']));
             header('Content-Disposition: inline; filename="motorlog-image.'.($pic['mime']==='image/png' ? 'png':'jpg').'"');
             readfile($pic['path']); exit;
@@ -150,7 +163,9 @@ try {
             $type=choice_field($_GET['type'] ?? '',['inspection','sale'],'document type');
             if ($type==='sale') require_admin($actor);
             $id=id_field($_GET['id'] ?? '', 'Document',false);
-            $d=$id ? document_pack($db,document_row($db,$id,$type)) : [];
+            $record=$id ? document_row($db,$id,$type) : null;
+            if ($record) require_vehicle_access($db,$actor,$record['vehicle_id']);
+            $d=$record ? document_pack($db,$record) : [];
             if ($route==='print') print_html($type,$d);
             print_pdf($db,$type,$d);
         default: fail('This page was not found.',404,'not_found');

@@ -1,4 +1,4 @@
-import {$,boot,ui,isAdmin,esc,num,money,shortDate,day,localTimestamp,unit,vehicle,face,yn,api,save,url,localGet,localSet,themeToggle,icon,glyph,btn,link,iconButton,chip,empty,banner,heading,block,td,titleCell,field,formGrid,values,dialog,simpleForm,confirmation,inlineError,setupCatalog,vehicleFields,toast} from './ui.js';
+import {$,boot,ui,isAdmin,esc,num,money,shortDate,day,localTimestamp,unit,vehicle,face,yn,api,save,url,localGet,localSet,themeToggle,icon,glyph,btn,link,iconButton,chip,empty,banner,heading,block,td,titleCell,field,formGrid,section,values,dialog,simpleForm,confirmation,inlineError,setupCatalog,vehicleFields,toast} from './ui.js';
 import {recordsPages,garageCards,bindFilters} from './records.js';
 import {workflowPages} from './workflows.js';
 
@@ -48,7 +48,7 @@ function shell(){
 function render(){root.innerHTML=shell();updateWorkspaceClock();root.setAttribute('aria-busy',String(!ui.data&&!offline));bindFilters(root);if(ui.page==='settings'&&ui.data)void loadTokens();if(ui.page==='live')void loadLive();if(ui.page==='accounts')void loadAccounts();}
 ui.render=render;
 ui.refresh=async (manual=false)=>{
- try{const response=await api('state');ui.data=response;if(!canOpen(ui.page))ui.page=home();offline='';render();resumeBrowserShare();if(manual)toast('Workspace refreshed.');if(!updatesStarted){updatesStarted=true;void checkUpdates(false);}}
+ try{const response=await api('state');ui.data=response;if(browserShare&&!vehicle(browserShare.id))void stopBrowserShare(false);if(!canOpen(ui.page))ui.page=home();offline='';render();resumeBrowserShare();if(manual)toast('Workspace refreshed.');if(!updatesStarted){updatesStarted=true;void checkUpdates(false);}}
  catch(e){offline=e.message;render();if(manual)toast(e.message,'bad');}
 };
 function jump(label,page){return `<button type="button" class="link-button" data-action="nav" data-id="${page}">${esc(label)} ${icon('arrow',15)}</button>`;}
@@ -102,7 +102,7 @@ function live(){
  const saved=localGet('live.orientation')||'true';
  const controls=`<div class="buttons">${field('live_orientation','Map orientation',saved,{choices:options,first:null})}${saved==='manual'?field('live_rotation','Rotation degrees',localGet('live.rotation')||'0',{type:'number',attrs:'min="0" max="359" step="1"'}):''}</div>`;
  const choices=ui.data.vehicles.map(v=>[v.id,v.name]);
- const sharePanel=`<div class="modal-body"><div class="buttons">${browserShare?btn('Stop sharing','liveStop'):field('share_vehicle','Vehicle',ui.filters.liveVehicle??choices[0]?.[0],{choices,first:null})+btn('Enable GPS sharing','liveShare',{style:'primary',iconName:'pin',disabled:!choices.length})}</div><p class="muted" data-share-status role="status">${esc(browserShare?.status||'Motorlog requests GPS automatically when it knows your vehicle. Signed-in Motorlog users can see your shared location.')}</p></div>`;
+ const sharePanel=`<div class="modal-body"><div class="buttons">${browserShare?btn('Stop sharing','liveStop'):field('share_vehicle','Vehicle',ui.filters.liveVehicle??choices[0]?.[0],{choices,first:null})+btn('Enable GPS sharing','liveShare',{style:'primary',iconName:'pin',disabled:!choices.length})}</div><p class="muted" data-share-status role="status">${esc(browserShare?.status||(choices.length?'Motorlog requests GPS automatically when it knows your vehicle. Admins and users assigned to this vehicle can see your shared location.':'Ask an administrator to assign a vehicle to your account.'))}</p></div>`;
  return heading('Live view','Location and speed from the Android app or a sharing browser.',controls)+
   block('Share from this device','',sharePanel)+
   block('Vehicle locations','',`<div class="modal-body" data-live>Loading vehicle locations…</div>`);
@@ -125,7 +125,8 @@ async function resumeBrowserShare(){
  if(browserShare||shareStarting||shareSigningOut||document.hidden||!ui.data||!window.isSecureContext||!navigator.geolocation)return;
  const preference=localGet(browserShareKey());
  if(preference==='off')return;
- const id=Number(preference||(ui.data.vehicles.length===1?ui.data.vehicles[0].id:0));
+ const saved=Number(preference);
+ const id=vehicle(saved)?saved:(ui.data.vehicles.length===1?Number(ui.data.vehicles[0].id):0);
  if(!id||!vehicle(id))return;
  shareStarting=true;
  try{
@@ -236,12 +237,16 @@ async function loadAccounts(){
 }
 function accountForm(row){
  const roles=[['user','User'],['admin','Admin']];
+ const assigned=new Set((row?.vehicle_ids||[]).map(Number));
+ const vehicles=ui.data.vehicles.map(v=>`<label class="check-field"><input type="checkbox" data-assigned-vehicle value="${esc(v.id)}"${assigned.has(Number(v.id))?' checked':''}> <span>${esc(v.name)}</span></label>`).join('');
+ const assignments=section('Assigned vehicles','User accounts can work only with their assigned vehicles.',vehicles||'<p>Add a vehicle before assigning it.</p>');
  const fields=(row?'':field('username','Username','',{required:true}))+
   field('display_name','Display name',row?.display_name,{required:true})+
   field('role','Role',row?.role||'user',{choices:roles,first:null})+
   field('password',row?'New password (optional)':'Password','',{type:'password',required:!row,attrs:'autocomplete="new-password" minlength="12" maxlength="72"'})+
   (row?field('enabled','Account enabled',yn(row.enabled),{type:'check'}):'');
- return simpleForm({title:row?'Edit account':'Add user',fields:formGrid(fields),entity:'account',action:row?'update':'create',id:row?.id});
+ return simpleForm({title:row?'Edit account':'Add user',fields:formGrid(fields)+assignments,entity:'account',action:row?'update':'create',id:row?.id,
+  transform:(data,form)=>({...data,vehicle_ids:[...form.querySelectorAll('[data-assigned-vehicle]:checked')].map(input=>Number(input.value))})});
 }
 a.accountAdd=()=>accountForm();
 a.accountEdit=id=>{const row=accountList.find(row=>String(row.id)===String(id));if(row)accountForm(row);};

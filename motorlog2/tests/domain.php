@@ -64,8 +64,11 @@ $release['assets'][0]['browser_download_url']='https://example.org/Motorlog2-XAM
 ensure(release_candidate($release,'judge/example')===null,'External asset accepted');
 $admin=['id'=>1,'role'=>val($db,'SELECT role FROM users WHERE id=1')];
 ensure(is_admin($admin),'Migration removed the original administrator role');
-$limited=['id'=>write_account($db,$admin,'create',['username'=>'limited','display_name'=>'Limited User','password'=>'test only password','role'=>'user'])['id']];
+$limited=['id'=>write_account($db,$admin,'create',['username'=>'limited','display_name'=>'Limited User','password'=>'test only password','role'=>'user','vehicle_ids'=>[$v]])['id']];
 $trip=save_resource($db,$limited,['entity'=>'trip','action'=>'create','data'=>['vehicle_id'=>$v,'trip_date'=>'2024-03-02','start_odometer'=>130,'end_odometer'=>131,'purpose'=>'Role test']]);
+$otherVehicle=write_vehicle($db,'create',['make'=>'Other','model'=>'Vehicle','initial_odometer'=>0])['id'];
+yes_fault(fn()=>save_resource($db,$limited,['entity'=>'trip','action'=>'create','data'=>['vehicle_id'=>$otherVehicle]]));
+ensure(array_column(workspace_state($db,['id'=>$limited['id'],'role'=>'user'])['vehicles'],'id')===[$v],'Unassigned vehicle visible to User');
 $draft=save_resource($db,$limited,['entity'=>'inspection','action'=>'draft','data'=>['vehicle_id'=>$v]]);
 yes_fault(fn()=>save_resource($db,$limited,['entity'=>'trip','action'=>'delete','data'=>['id'=>$trip['id']]]));
 yes_fault(fn()=>save_resource($db,$limited,['entity'=>'inspection','action'=>'delete','data'=>['id'=>$draft['id'],'revision'=>1]]));

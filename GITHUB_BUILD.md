@@ -41,7 +41,7 @@ If you previously installed a debug APK signed with a different key, back up any
 
 ## Motorlog2 roles and live view
 
-Upgrade existing Motorlog2 databases to schema 5 after backing up the private data. Run
+Upgrade existing Motorlog2 databases to schema 6 after backing up the private data. Run
 `php tools/console.php migrate --backed-up` from the Motorlog2 installation with the
 same private-data configuration as Apache. Existing accounts retain administrator access.
 
@@ -60,3 +60,7 @@ course, or a manually entered angle. The updated Android client sends GPS
 course and a magnetic declination estimate. Older clients can still share
 location and speed, and the website estimates course from successive samples
 when enough movement is recorded.
+
+Under **User accounts**, admins can assign one or more vehicles to each User.
+Users see their assigned fleet on the website and after syncing the Android app.
+An account with one assigned vehicle uses it for website GPS by default.
