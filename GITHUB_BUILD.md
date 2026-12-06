@@ -12,7 +12,7 @@ The ZIP contains the website and the desktop bundle. Back up the installed appli
 
 Each push to `main` or `master` builds a signed Android release APK and publishes it under [GitHub Releases](https://github.com/mrjohndowe/VehicleTripLogger/releases). The workflow builds the tip of the push, so a push containing multiple commits produces one release.
 
-The version uses `1.1.<code>`, where the Android version code is the workflow run number plus one. This makes the first release code higher than the original debug APK's code of 1. Rerunning the same workflow run reuses its version and release tag. Starting a new run from **Actions → Release Android APK → Run workflow** on the release branch assigns a new version.
+The version uses `1.1.<code>`, where the Android version code is the workflow run number plus one. This makes the first release code higher than the original debug APK's code of 1. Rerunning the same workflow run reuses its version and release tag. Starting a new run from **Actions → Build VehicleTripLogger mobile apps → Run workflow** on the release branch assigns a new version.
 
 ## Configure signing once
 
@@ -64,3 +64,40 @@ when enough movement is recorded.
 Under **User accounts**, admins can assign one or more vehicles to each User.
 Users see their assigned fleet on the website and after syncing the Android app.
 An account with one assigned vehicle uses it for website GPS by default.
+
+## iPhone and iPad builds
+
+The **Build VehicleTripLogger mobile apps** workflow builds the iOS 17+ SwiftUI
+app on macOS and uploads **VehicleTripLogger-iOS-Simulator** under Actions
+artifacts. On a Mac, run `brew install xcodegen`, then `xcodegen generate` from
+the `ios` folder and open `ios/VehicleTripLogger.xcodeproj`. The simulator ZIP
+is for Xcode Simulator. It cannot be installed on a physical iPhone.
+
+For TestFlight, register the bundle ID `com.mrjohndowe.VehicleTripLogger` on
+your Apple Developer team, create the app record in App Store Connect, and
+configure `IOS_TEAM_ID`, `IOS_APP_STORE_KEY_ID`, `IOS_APP_STORE_ISSUER_ID`,
+and `IOS_APP_STORE_KEY_BASE64` as GitHub Actions secrets. The last secret
+contains the base64 encoding of the App Store Connect API key file. Use a team
+key with access to the app and signing operations. Then manually run the
+workflow with **upload_ios** enabled and distribute the processed build in
+TestFlight. App Store publication is managed in App Store Connect.
+
+## Installing and updating the mobile apps
+
+Open **Install mobile app** from the Motorlog2 sign-in page or sidebar.
+Android downloads use the GitHub release page and Android's APK installer.
+The Android app checks for updates when it starts with a saved Motorlog
+connection. It also has a manual check in Settings. For the private repository,
+Motorlog needs its read-only GitHub token to find the latest APK automatically.
+
+Set `MOTORLOG_IOS_TESTFLIGHT_URL` on the PHP server to a published public
+TestFlight invitation, or `MOTORLOG_IOS_APP_STORE_ID` to the numeric ID of a
+published App Store listing. The listing takes priority when both are set.
+The iOS app checks the App Store version after connecting. TestFlight and the
+App Store handle device installation and automatic updates according to the
+device's settings.
+
+The iOS app uses a personal Motorlog API token and an HTTPS workspace.
+It records GPS in the foreground and saves its current trip draft locally
+until upload. Existing trips and vehicle assignments come from Motorlog.
+Inspection forms open in the Motorlog website.

@@ -45,6 +45,7 @@ try {
         send_json(['ok'=>true,'app'=>'Motorlog','installed'=>$ok,'version'=>installed_version(), 'message'=>$ok ? 'Motorlog is online.' : 'Website onboarding is not complete. Open the website in a browser.']);
     }
     if ($route==='download' && $method==='GET') download_file(APP_ROOT.'/desktop/motorlog.py','motorlog.py','text/x-python; charset=utf-8');
+    if ($route==='install-app' && $method==='GET') render_mobile_install(mobile_install_links());
     if ($route==='desktop-bundle' && $method==='GET') download_file(APP_ROOT.'/desktop/motorlog-desktop.zip','motorlog-desktop.zip','application/zip');
     if ($route==='install') {
         guarded(static function (): void { setup_open(); });
@@ -141,6 +142,10 @@ try {
             if (!empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) fail('Manage desktop tokens in website Settings.',403,'forbidden');
             send_json(['ok'=>true,'tokens'=>token_list($db,$actor)]);
         case 'updates': send_json(['ok'=>true,...updates_check($db,($_GET['manual'] ?? '')==='1')]);
+        case 'mobile-update':
+            $platform=choice_field($_GET['platform'] ?? '',['android','ios'],'Mobile platform');
+            $version=text_field($_GET['installed'] ?? '', 'Installed app version',100,true);
+            send_json(['ok'=>true,...mobile_update($platform,$version)]);
         case 'document':
             $record=document_row($db,id_field($_GET['id'] ?? null,'Document'));
             if ($record['doc_type']!=='inspection') require_admin($actor);

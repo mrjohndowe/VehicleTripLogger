@@ -78,4 +78,9 @@ save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-
 ensure((float)live_vehicles($db,$v)[0]['speed']===10.0,'Out-of-order sample replaced current speed');
 statement($db,'UPDATE vehicle_live SET sampled_ms=?',[$sample-46_000]);
 ensure(live_vehicles($db)===[],'Expired sample is still visible');
+$apk=['tag_name'=>'v1.1.9','published_at'=>'2026-12-06','draft'=>false,'prerelease'=>false,
+    'assets'=>[['name'=>'VehicleTripLogger-v1.1.9.apk','browser_download_url'=>'https://github.com/mrjohndowe/VehicleTripLogger/releases/download/v1.1.9/VehicleTripLogger-v1.1.9.apk']]];
+ensure(android_release($apk)['version']==='1.1.9','Published Android installer not selected');
+ensure(android_release(array_replace($apk,['tag_name'=>'motorlog-v1.1.9']))===null,'Website release accepted as Android installer');
+ensure(android_release(array_replace($apk,['prerelease'=>true]))===null,'Prerelease Android installer offered');
 echo "PASS: additive legacy migration, fixed-point money, missing and partial fuel, US MPG km conversion, calendar and release policy\n";

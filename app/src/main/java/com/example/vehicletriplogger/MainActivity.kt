@@ -327,6 +327,7 @@ fun VehicleTripLoggerApp() {
 
     val context = LocalContext.current
     val store = remember { Store(context) }
+    AndroidAppUpdatePrompt(store)
 
     var tab by rememberSaveable { mutableStateOf(0) }
     var directory by remember { mutableStateOf(store.motorlogDirectory()) }

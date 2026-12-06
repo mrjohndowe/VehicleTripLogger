@@ -56,7 +56,9 @@ function github_read(string $repo, string $route): array {
     $headers=['Accept: application/vnd.github+json','X-GitHub-Api-Version: 2022-11-28'];
     $token=getenv('MOTORLOG_GITHUB_TOKEN');
     if (is_string($token) && preg_match('/^[A-Za-z0-9_]+$/D',$token)) $headers[]='Authorization: Bearer '.$token;
-    $url='https://api.github.com/repos/'.$repo.$route;
+    return release_http('https://api.github.com/repos/'.$repo.$route,$headers);
+}
+function release_http(string $url, array $headers): array {
     if (!function_exists('curl_init')) {
         $headers[]='User-Agent: Motorlog-Release-Checker';
         $context=stream_context_create(['http'=>['header'=>implode("\r\n",$headers),'timeout'=>4,'ignore_errors'=>true,'follow_location'=>0],
@@ -79,6 +81,63 @@ function github_read(string $repo, string $route): array {
     curl_setopt_array($curl,$options);
     if (curl_exec($curl)===false) return [0,[]];
     return [(int)curl_getinfo($curl,CURLINFO_RESPONSE_CODE),json_array($raw)];
+}
+
+function mobile_install_links(): array {
+    $id=getenv('MOTORLOG_IOS_APP_STORE_ID');
+    $testflight=getenv('MOTORLOG_IOS_TESTFLIGHT_URL');
+    $store=is_string($id) && preg_match('/^[1-9][0-9]{0,14}$/D',$id) ? $id : null;
+    return [
+        'android'=>'https://github.com/mrjohndowe/VehicleTripLogger/releases',
+        'ios'=>$store ? 'https://apps.apple.com/app/id'.$store :
+            (is_string($testflight) && preg_match('~^https://testflight\.apple\.com/join/[A-Za-z0-9]+$~D',$testflight) ? $testflight : null),
+        'store_id'=>$store,
+    ];
+}
+
+function android_release(array $release): ?array {
+    $tag=$release['tag_name'] ?? '';
+    if (!is_string($tag) || !preg_match('/^v([0-9]+\.[0-9]+\.[0-9]+)$/D',$tag,$match) || !release_version($match[1]) ||
+        ($release['draft'] ?? true)!==false || ($release['prerelease'] ?? true)!==false || empty($release['published_at'])) return null;
+    $name='VehicleTripLogger-'.$tag.'.apk';
+    $url='https://github.com/mrjohndowe/VehicleTripLogger/releases/download/'.$tag.'/'.$name;
+    foreach (($release['assets'] ?? []) as $asset) {
+        if (($asset['name'] ?? '')===$name && strcasecmp((string)($asset['browser_download_url'] ?? ''),$url)===0) return ['version'=>$match[1],'url'=>$url];
+    }
+    return null;
+}
+
+function mobile_update(string $platform, string $installed): array {
+    if (!release_version($installed)) fail('Invalid installed mobile version.');
+    $links=mobile_install_links();
+    $base=['available'=>false,'version'=>null,'url'=>$links[$platform]];
+    if ($platform==='ios' && !$links['store_id']) {
+        return [...$base,'message'=>$links['ios']?'Open TestFlight to check for updates.':'An iOS distribution link has not been configured.'];
+    }
+    $cache=private_file('mobile-update-'.$platform.'.json');
+    $saved=is_file($cache) ? json_array(file_get_contents($cache) ?: '') : [];
+    $config=$platform==='ios' ? $links['store_id'] : ((bool)getenv('MOTORLOG_GITHUB_TOKEN')?'authenticated':'public');
+    if (($saved['config'] ?? null)!==$config || time()-(int)($saved['checked'] ?? 0)>=900) {
+        $latest=null;
+        if ($platform==='ios') {
+            [$status,$body]=release_http('https://itunes.apple.com/lookup?id='.$links['store_id'].'&country=us',['Accept: application/json']);
+            $version=$body['results'][0]['version'] ?? null;
+            if (release_version($version)) $latest=['version'=>$version,'url'=>$links['ios']];
+        } else {
+            [$status,$body]=github_read('mrjohndowe/VehicleTripLogger','/releases?per_page=30');
+            if ($status===200) foreach ($body as $release) {
+                if (!is_array($release)) continue;
+                $candidate=android_release($release);
+                if ($candidate && (!$latest || version_compare($candidate['version'],$latest['version'],'>'))) $latest=$candidate;
+            }
+        }
+        $saved=['config'=>$config,'checked'=>time(),'latest'=>$latest,'status'=>$status];
+        atomic_private($cache,json_text($saved));
+    }
+    $latest=$saved['latest'] ?? null;
+    if (!$latest) return [...$base,'message'=>(($saved['status'] ?? 0)===200?'No published installer was found.':'The release service could not be checked. Use the install link to check manually.')];
+    $available=version_compare($latest['version'],release_version($installed),'>');
+    return [...$base,...$latest,'available'=>$available,'message'=>$available?'A newer version is available.':'You’re on the latest available version.'];
 }
 function latest_motorlog_release(string $repo): array {
     [$status,$refs]=github_read($repo,'/git/matching-refs/tags/motorlog-v');

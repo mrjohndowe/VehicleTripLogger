@@ -1,0 +1,357 @@
+import CoreLocation
+import SwiftUI
+
+@main
+@MainActor
+struct VehicleTripLoggerApp: App {
+    @StateObject private var model = LoggerModel()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            LoggerScreen(model: model)
+                .tint(Color(red: 0.75, green: 0.09, blue: 0.18))
+                .preferredColorScheme(.dark)
+                .task { if !model.token.isEmpty { await model.connect() } }
+                .onChange(of: phase) { _, phase in
+                    if phase == .background { model.stopRecording() }
+                }
+        }
+    }
+}
+
+@MainActor
+final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var address = UserDefaults.standard.string(forKey: "motorlog.site") ?? ""
+    @Published var token = TokenStore.read()
+    @Published var workspace: Workspace?
+    @Published var draft: TripDraft {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(draft), forKey: "trip.draft") }
+    }
+    @Published var status = ""
+    @Published var shareLive = false
+    @Published var recording = false
+    @Published var busy = false
+    @Published var locations: [VehicleLocation] = []
+    @Published var liveStatus = ""
+    @Published var appUpdate: MobileUpdate?
+    @Published var appInstallURL: URL?
+    @Published var updateMessage = ""
+    private(set) var api: MotorlogAPI?
+    private let gps = CLLocationManager()
+    private var lastShared: GPSPoint?
+    private var pendingShare: Task<Void, Never>?
+    private var lastShareAttempt: Date?
+    private var recordingVehicle: Int?
+    private var stopping = false
+
+    override init() {
+        draft = UserDefaults.standard.data(forKey: "trip.draft")
+            .flatMap { try? JSONDecoder().decode(TripDraft.self, from: $0) } ?? TripDraft()
+        super.init()
+        gps.delegate = self
+        gps.desiredAccuracy = kCLLocationAccuracyBest
+        gps.activityType = .automotiveNavigation
+    }
+
+    func connect() async {
+        guard !busy, !recording else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let client = try MotorlogAPI(address: address, token: token.trimmingCharacters(in: .whitespacesAndNewlines))
+            let state = try await client.workspace()
+            let oldSite = UserDefaults.standard.string(forKey: "motorlog.site")
+            if let oldSite, oldSite != client.site.absoluteString,
+               !draft.points.isEmpty || !draft.purpose.isEmpty || !draft.end.isEmpty {
+                throw MotorlogError("Save or discard the current trip before changing workspaces.")
+            }
+            try TokenStore.save(token.trimmingCharacters(in: .whitespacesAndNewlines))
+            address = client.site.absoluteString
+            UserDefaults.standard.set(address, forKey: "motorlog.site")
+            api = client
+            workspace = state
+            if draft.date.isEmpty { draft.date = state.today }
+            if state.vehicles.count == 1 && draft.vehicleId == nil { chooseVehicle(state.vehicles[0].id) }
+            status = "Connected as \(state.actor.displayName)."
+            await checkUpdates(automatic: true)
+        } catch { status = error.localizedDescription }
+    }
+
+    func chooseVehicle(_ id: Int?) {
+        draft.vehicleId = id
+        if let vehicle = workspace?.vehicles.first(where: { $0.id == id }) {
+            draft.start = String(vehicle.currentOdometer)
+        }
+    }
+
+    func startRecording() {
+        guard !recording, !stopping, draft.points.count < 5_000, let id = draft.vehicleId, workspace?.vehicles.contains(where: { $0.id == id }) == true else {
+            status = "Choose an assigned vehicle first."
+            return
+        }
+        guard gps.authorizationStatus != .denied && gps.authorizationStatus != .restricted else {
+            status = "Allow location access for Vehicle Trip Logger in iOS Settings."
+            return
+        }
+        recordingVehicle = id
+        lastShared = nil
+        lastShareAttempt = nil
+        recording = true
+        status = "Waiting for GPS…"
+        if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
+        else { gps.startUpdatingLocation() }
+    }
+
+    func stopRecording() {
+        guard recording else { return }
+        gps.stopUpdatingLocation()
+        recording = false
+        let vehicle = recordingVehicle
+        let client = api
+        let pending = pendingShare
+        stopping = true
+        recordingVehicle = nil
+        status = "Recording stopped. Review the trip and upload when ready."
+        Task {
+            await pending?.value
+            if let vehicle, let sample = lastShared?.time {
+                try? await client?.stopSharing(vehicleId: vehicle, sample: sample)
+            }
+            lastShared = nil
+            stopping = false
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard recording else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse: manager.startUpdatingLocation()
+        case .denied, .restricted:
+            stopRecording()
+            status = "Location access is off. Enable it in iOS Settings to record a route."
+        default: break
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard recording, let location = locations.last, location.horizontalAccuracy >= 0,
+              abs(location.timestamp.timeIntervalSinceNow) < 30 else { return }
+        let point = GPSPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
+                             time: Int64(location.timestamp.timeIntervalSince1970 * 1000))
+        if let previous = draft.points.last, point.time <= previous.time { return }
+        let speed = (0...200).contains(location.speed) ? location.speed : nil
+        if let speed { draft.maxSpeed = max(draft.maxSpeed ?? 0, speed) }
+        if draft.points.last.map({ point.time - $0.time >= 14_000 }) ?? true {
+            draft.points.append(point)
+        }
+        if draft.points.count >= 5_000 {
+            stopRecording()
+            status = "Route limit reached. Save this trip to continue."
+            return
+        }
+        guard shareLive, let client = api, let id = recordingVehicle, pendingShare == nil,
+              lastShareAttempt.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else {
+            if !shareLive { status = "Recording route." }
+            return
+        }
+        lastShareAttempt = Date()
+        let bearing = (0..<360).contains(location.course) && (speed ?? 0) >= 1.5 ? location.course : nil
+        pendingShare = Task {
+            defer { pendingShare = nil }
+            do {
+                if try await client.share(vehicleId: id, point: point, speed: speed, bearing: bearing) {
+                    lastShared = point
+                }
+                if recording { status = "Recording and sharing live location." }
+            } catch {
+                if recording { status = "Recording locally. Live sharing will retry." }
+            }
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if recording { status = error.localizedDescription }
+    }
+
+    func upload() async {
+        guard let client = api, !busy, !recording else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.upload(draft, metrics: workspace?.tripMetrics == true)
+            let selectedVehicle = draft.vehicleId
+            let selectedDriver = draft.driverId
+            draft = TripDraft()
+            status = "Trip saved to Motorlog."
+            if let fresh = try? await client.workspace() { workspace = fresh }
+            draft.date = workspace?.today ?? ""
+            draft.driverId = selectedDriver
+            chooseVehicle(selectedVehicle)
+        } catch { status = error.localizedDescription }
+    }
+
+    func discardDraft() {
+        guard !recording else { return }
+        let vehicle = draft.vehicleId
+        draft = TripDraft(date: workspace?.today ?? "")
+        chooseVehicle(vehicle)
+    }
+
+    func refreshLive() async {
+        guard let api else { return }
+        do {
+            locations = try await api.locations()
+            liveStatus = locations.isEmpty ? "No vehicles are sharing a recent location." : ""
+        } catch {
+            if !Task.isCancelled {
+                locations = []
+                liveStatus = error.localizedDescription
+            }
+        }
+    }
+
+    func checkUpdates(automatic: Bool = false) async {
+        guard let api else { return }
+        do {
+            let update = try await api.mobileUpdate()
+            appUpdate = update.available ? update : nil
+            appInstallURL = update.url
+            if !automatic { updateMessage = update.message }
+        } catch {
+            if !automatic { updateMessage = error.localizedDescription }
+        }
+    }
+}
+
+private struct LoggerScreen: View {
+    @ObservedObject var model: LoggerModel
+    @State private var tab = 0
+    @State private var confirmDiscard = false
+
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack { tripForm }
+                .tabItem { Label("Trip", systemImage: "car") }.tag(0)
+            NavigationStack { liveView }
+                .tabItem { Label("Live", systemImage: "location") }.tag(1)
+            NavigationStack { connection }
+                .tabItem { Label("Settings", systemImage: "gear") }.tag(2)
+        }
+        .overlay(alignment: .top) {
+            if let update = model.appUpdate, let url = update.url {
+                Link("iOS update available · Open App Store", destination: url)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(10).background(.black, in: Capsule())
+            }
+        }
+    }
+
+    private var tripForm: some View {
+        Form {
+            if let workspace = model.workspace {
+                Section("Vehicle and driver") {
+                    Picker("Choose driver", selection: $model.draft.driverId) {
+                        Text("Unassigned").tag(nil as Int?)
+                        ForEach(workspace.drivers.filter { $0.active == 1 }) { driver in
+                            Text(driver.name).tag(Optional(driver.id))
+                        }
+                    }
+                    Picker("Choose vehicle", selection: Binding(get: { model.draft.vehicleId }, set: { model.chooseVehicle($0) })) {
+                        Text("Select vehicle").tag(nil as Int?)
+                        ForEach(workspace.vehicles) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                    if workspace.vehicles.isEmpty { Text("Ask an administrator to assign a vehicle.") }
+                }.disabled(model.recording || model.busy)
+                Section("GPS route") {
+                    Toggle("Share live location", isOn: $model.shareLive)
+                        .disabled(model.recording || workspace.liveTracking != true)
+                    Button(model.recording ? "Stop recording" : "Start recording") {
+                        if model.recording { model.stopRecording() } else { model.startRecording() }
+                    }.disabled(model.busy)
+                    Text("\(model.draft.points.count) GPS samples").foregroundStyle(.secondary)
+                    NavigationLink("View previous trips") { history(workspace) }
+                    Text("Keep the app open while recording. Recording stops when the app goes into the background.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Trip details") {
+                    TextField("Date (YYYY-MM-DD)", text: $model.draft.date)
+                    TextField("Purpose", text: $model.draft.purpose)
+                    TextField("Start odometer (\(workspace.settings.unit))", text: $model.draft.start).keyboardType(.decimalPad)
+                    TextField("End odometer (\(workspace.settings.unit))", text: $model.draft.end).keyboardType(.decimalPad)
+                    TextField("Notes", text: $model.draft.notes, axis: .vertical)
+                    Button("Upload trip") { Task { await model.upload() } }.disabled(model.recording || model.busy)
+                    Button("Discard draft", role: .destructive) { confirmDiscard = true }.disabled(model.recording || model.busy)
+                }
+                if let site = model.api?.site { Link("Open inspections in Motorlog", destination: site.withFragment("inspections")) }
+            } else {
+                Button("Connect to Motorlog") { tab = 2 }
+            }
+            if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Vehicle Trip Logger")
+        .confirmationDialog("Discard this trip draft?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard draft", role: .destructive) { model.discardDraft() }
+        }
+    }
+
+    private func history(_ workspace: Workspace) -> some View {
+        List(workspace.trips) { trip in
+            VStack(alignment: .leading) {
+                Text(trip.purpose)
+                Text("\(trip.tripDate) · \(trip.distance.formatted()) \(workspace.settings.unit)").foregroundStyle(.secondary)
+                if let url = model.api?.tripURL(trip.id) { Link("View trip map", destination: url) }
+            }
+        }.navigationTitle("Previous trips")
+    }
+
+    private var liveView: some View {
+        List {
+            if model.api == nil { Text("Connect to Motorlog to view live locations.") }
+            if !model.liveStatus.isEmpty { Text(model.liveStatus) }
+            ForEach(model.locations) { location in
+                let km = model.workspace?.settings.unit == "km"
+                let speed = location.speed.map { ($0 * (km ? 3.6 : 2.236936)).formatted(.number.precision(.fractionLength(1))) }
+                VStack(alignment: .leading) {
+                    Text(model.workspace?.vehicles.first(where: { $0.id == location.vehicleId })?.name ?? "Vehicle").font(.headline)
+                    Text(speed.map { "\($0) \(km ? "km/h" : "mph")" } ?? "Speed unavailable")
+                    if let url = location.mapURL { Link("Open in Apple Maps", destination: url) }
+                }
+            }
+        }
+        .navigationTitle("Live view")
+        .task(id: tab) {
+            guard tab == 1 else { return }
+            while !Task.isCancelled {
+                await model.refreshLive()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private var connection: some View {
+        Form {
+            Section("Motorlog connection") {
+                TextField("HTTPS workspace address", text: $model.address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Personal API token", text: $model.token)
+                Button("Connect and sync") { Task { await model.connect() } }.disabled(model.recording || model.busy)
+                if !model.status.isEmpty { Text(model.status) }
+            }
+            if model.api != nil {
+                Section("App updates") {
+                    Button("Check for updates") { Task { await model.checkUpdates() } }
+                    if let url = model.appInstallURL { Link("Open App Store or TestFlight", destination: url) }
+                    if !model.updateMessage.isEmpty { Text(model.updateMessage) }
+                }
+            }
+        }.navigationTitle("Settings")
+    }
+}
+
+private extension URL {
+    func withFragment(_ fragment: String) -> URL {
+        var components = URLComponents(url: self, resolvingAgainstBaseURL: false)
+        components?.fragment = fragment
+        return components?.url ?? self
+    }
+}

@@ -109,6 +109,8 @@ fun MotorlogSettings(
         }
 
         HorizontalDivider()
+        AndroidAppUpdateSettings(store)
+        HorizontalDivider()
         Text("Send to Motorlog2", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(
             value = address,

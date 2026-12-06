@@ -30,6 +30,12 @@ internal class MotorlogClient(address: String, private val token: String) {
 
     fun workspace(): JSONObject = request("state")
 
+    fun mobileUpdate(version: String): JSONObject {
+        require(version.matches(Regex("[0-9]+\\.[0-9]+(\\.[0-9]+)?")))
+        val installed = if (version.count { it == '.' } == 1) "$version.0" else version
+        return request("mobile-update", query = "&platform=android&installed=$installed")
+    }
+
     fun liveLocations(): JSONArray = request("live").getJSONArray("locations")
 
     fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?, bearing: Double?, declination: Double) {
@@ -182,9 +188,9 @@ internal class MotorlogClient(address: String, private val token: String) {
         return request("save", body, key)
     }
 
-    private fun request(route: String, body: String? = null, key: String? = null): JSONObject {
+    private fun request(route: String, body: String? = null, key: String? = null, query: String = ""): JSONObject {
         val path = base.path.trimEnd('/').let { if (it.endsWith("/index.php")) it else "$it/index.php" }
-        val endpoint = URI(base.scheme, null, base.host, base.port, path, "r=$route", null)
+        val endpoint = URI(base.scheme, null, base.host, base.port, path, "r=$route$query", null)
         val connection = endpoint.toURL().openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false

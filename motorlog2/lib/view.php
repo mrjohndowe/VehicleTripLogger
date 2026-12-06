@@ -16,3 +16,20 @@ function render_app(string $mode,string $csrf,?array $actor=null,array $settings
 <script type="application/json" id="boot"><?=$boot?></script><script src="assets/app.js" type="module"></script></body></html><?php
     exit;
 }
+
+function render_mobile_install(array $links): never {
+    header('Content-Type: text/html; charset=utf-8');
+    ?>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install VehicleTripLogger</title><link rel="stylesheet" href="assets/app.css"><script src="assets/theme.js"></script></head>
+<body><main class="content">
+<section class="page-heading"><div><h1>Install VehicleTripLogger</h1><p>Open this page on the phone where you want to install the app.</p></div><a class="btn secondary" href="./">Back to Motorlog</a></section>
+<div class="panel-grid">
+ <section class="panel"><div class="panel-head"><div><h2>Android</h2><p>Open releases, download the VehicleTripLogger APK, then open it to install. GitHub may ask you to sign in.</p></div></div><div class="modal-body"><a class="btn primary" href="<?=esc($links['android'])?>">Download Android app</a></div></section>
+ <section class="panel"><div class="panel-head"><div><h2>iPhone and iPad</h2><p><?=$links['ios']?'Open the Apple distribution page to install or update.':'An Apple installation link has not been configured for this workspace.'?></p></div></div><?php if ($links['ios']): ?><div class="modal-body"><a class="btn primary" href="<?=esc($links['ios'])?>"><?=$links['store_id']?'Open App Store':'Open TestFlight'?></a></div><?php endif; ?></section>
+</div>
+<p>After installation, sign in to Motorlog and generate a personal API token in Settings. Enter your workspace address and token in the app.</p>
+</main></body></html>
+    <?php exit;
+}

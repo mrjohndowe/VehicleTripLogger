@@ -1,4 +1,4 @@
-name: Release Android APK
+name: Build VehicleTripLogger mobile apps
 
 on:
   push:
@@ -6,6 +6,11 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      upload_ios:
+        description: Sign and upload the iOS build to App Store Connect for TestFlight
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -66,6 +71,7 @@ jobs:
             echo '::error::Set ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD before publishing releases.'
             exit 1
           fi
+
           umask 077
           keystore=$(mktemp "$RUNNER_TEMP/vehicletriplogger.XXXXXXXX")
           trap 'rm -f "$keystore"' EXIT
@@ -92,3 +98,69 @@ jobs:
             gh release create "$tag" "$apk" --target "$GITHUB_SHA" \
               --title "VehicleTripLogger $tag" --generate-notes
           fi
+
+  ios:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build iOS simulator app
+        run: |
+          build_number=$((GITHUB_RUN_NUMBER + 1))
+          xcodebuild -project ios/VehicleTripLogger.xcodeproj -scheme VehicleTripLogger \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            MARKETING_VERSION="1.1.$build_number" CURRENT_PROJECT_VERSION="$build_number" \
+            CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/ios-build/Build/Products/Release-iphonesimulator/VehicleTripLogger.app" \
+            "$RUNNER_TEMP/VehicleTripLogger-iOS-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VehicleTripLogger-iOS-Simulator
+          path: ${{ runner.temp }}/VehicleTripLogger-iOS-Simulator.zip
+          if-no-files-found: error
+      - name: Sign and upload to App Store Connect
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_ios
+        env:
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.IOS_APP_STORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.IOS_APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY: ${{ secrets.IOS_APP_STORE_KEY_BASE64 }}
+        run: |
+          if [[ ! "$TEAM_ID" =~ ^[A-Z0-9]+$ || ! "$KEY_ID" =~ ^[A-Z0-9]+$ || -z "$ISSUER_ID" || -z "$APP_STORE_KEY" ]]; then
+            echo '::error::Configure the iOS signing and App Store Connect secrets before uploading.'
+            exit 1
+          fi
+          umask 077
+          key_dir=$(mktemp -d "$RUNNER_TEMP/app-store-key.XXXXXX")
+          key_file="$key_dir/AuthKey_$KEY_ID.p8"
+          trap 'rm -f "$key_file"; rmdir "$key_dir"' EXIT
+          printf '%s' "$APP_STORE_KEY" | base64 -D > "$key_file"
+          build_number=$((GITHUB_RUN_NUMBER + 1))
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key_file" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          archive="$RUNNER_TEMP/VehicleTripLogger.xcarchive"
+          xcodebuild -project ios/VehicleTripLogger.xcodeproj -scheme VehicleTripLogger \
+            -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="1.1.$build_number" CURRENT_PROJECT_VERSION="$build_number" \
+            "${auth[@]}" archive
+          options="$RUNNER_TEMP/ios-export.plist"
+          cat > "$options" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$TEAM_ID</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$archive" -exportPath "$RUNNER_TEMP/ios-export" \
+            -exportOptionsPlist "$options" "${auth[@]}"
