@@ -108,25 +108,24 @@ function print_trip_route(PDO $db, int $id): never {
     $unit=settings($db)['unit'];
     header('Content-Type: text/html; charset=utf-8');
     header("Referrer-Policy: strict-origin-when-cross-origin");
-    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org; base-uri 'none'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; base-uri 'none'; frame-ancestors 'none'");
     ?>
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trip #<?=$id?> · Motorlog</title>
-<style>
-body{font:1rem system-ui,sans-serif;color:#17243a;padding:1rem;margin:auto;max-width:48rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}dt{font-weight:700}dd{margin:0 0 .7rem}figure{margin:1rem 0;break-inside:avoid}svg{display:block;width:100%;height:auto;border:1px solid #aab7c9}figcaption{font-size:.85rem;margin-top:.4rem}.trip-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}.trip-actions a,.trip-actions button{font:inherit;padding:.5rem .8rem}.trip-actions a{color:inherit;border:1px solid #aab7c9;text-decoration:none}.trip-actions a:hover{text-decoration:underline}.notes{white-space:pre-wrap}@media print{.trip-actions{display:none}body{padding:0}}
-</style></head><body>
-<header><h1>Trip #<?=$id?></h1><nav class="trip-actions" aria-label="Trip actions"><a href="./#trips">Back to Trip Log</a><button id="printing" type="button">Print trip</button></nav></header>
-<h2><?=esc($trip['purpose'])?></h2>
-<dl><dt>Date</dt><dd><?=esc($trip['trip_date'])?></dd><dt>Vehicle</dt><dd><?=esc($vehicle)?></dd>
-<dt>Driver</dt><dd><?=esc($driver ?: 'Unassigned')?></dd><dt>Odometer</dt><dd><?=esc($trip['start_odometer'])?> to <?=esc($trip['end_odometer'])?> <?=esc($unit)?></dd>
-<dt>Distance</dt><dd><?=esc(round((float)$trip['end_odometer']-(float)$trip['start_odometer'],3))?> <?=esc($unit)?></dd>
-<?php if ($seconds!==null): ?><dt>Duration</dt><dd><?=sprintf('%d:%02d:%02d',intdiv($seconds,3600),intdiv($seconds,60)%60,$seconds%60)?></dd><?php endif; ?>
-<?php if ($speed!==null): ?><dt>Max speed</dt><dd><?=number_format($unit==='km' ? $speed*3.6 : $speed/0.44704,1)?> <?=$unit==='km' ? 'km/h' : 'mph'?></dd><?php endif; ?>
+<link rel="stylesheet" href="assets/app.css"><script src="assets/theme.js"></script></head><body class="trip-view">
+<main class="content trip-view-content">
+<header class="page-heading"><div><div class="eyebrow">Trip #<?=$id?></div><h1><?=esc($trip['purpose'])?></h1></div><nav class="buttons trip-actions" aria-label="Trip actions"><a class="btn secondary" href="./#trips">Back to Trip Log</a><button class="btn primary" id="printing" type="button">Print trip</button></nav></header>
+<dl class="trip-view-details panel"><div><dt>Date</dt><dd><?=esc($trip['trip_date'])?></dd></div><div><dt>Vehicle</dt><dd><?=esc($vehicle)?></dd></div>
+<div><dt>Driver</dt><dd><?=esc($driver ?: 'Unassigned')?></dd></div><div><dt>Odometer</dt><dd><?=esc($trip['start_odometer'])?> to <?=esc($trip['end_odometer'])?> <?=esc($unit)?></dd></div>
+<div><dt>Distance</dt><dd><?=esc(round((float)$trip['end_odometer']-(float)$trip['start_odometer'],3))?> <?=esc($unit)?></dd></div>
+<?php if ($seconds!==null): ?><div><dt>Duration</dt><dd><?=sprintf('%d:%02d:%02d',intdiv($seconds,3600),intdiv($seconds,60)%60,$seconds%60)?></dd></div><?php endif; ?>
+<?php if ($speed!==null): ?><div><dt>Max speed</dt><dd><?=number_format($unit==='km' ? $speed*3.6 : $speed/0.44704,1)?> <?=$unit==='km' ? 'km/h' : 'mph'?></dd></div><?php endif; ?>
 </dl>
-<?php if ($points): ?><figure><?php trip_route_map($points); ?></figure>
-<?php else: ?><p>No GPS route was recorded for this trip.</p><?php endif; ?>
-<?php if ($trip['notes']!==''): ?><h2>Notes</h2><p class="notes"><?=esc($trip['notes'])?></p><?php endif; ?>
+<?php if ($points): ?><figure class="panel trip-view-map"><?php trip_route_map($points); ?></figure>
+<?php else: ?><p class="muted">No GPS route was recorded for this trip.</p><?php endif; ?>
+<?php if ($trip['notes']!==''): ?><section class="panel trip-view-notes"><h2>Notes</h2><p class="prewrap"><?=esc($trip['notes'])?></p></section><?php endif; ?>
+</main>
 <script src="assets/print.js" defer></script></body></html>
     <?php exit;
 }
