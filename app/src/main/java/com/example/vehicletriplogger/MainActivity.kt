@@ -33,12 +33,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -318,28 +315,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var ready by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                if (!ready) {
-                    delay(3_000)
-                    ready = true
-                }
-            }
-            if (ready) {
-                VehicleTripLoggerApp()
-            } else {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF10243A)) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Image(painterResource(R.drawable.trip_logger_logo), null, Modifier.size(136.dp))
-                        Text("Vehicle Trip Logger", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                        Spacer(Modifier.height(24.dp))
-                        CircularProgressIndicator(color = Color(0xFF61E2C2))
-                    }
-                }
-            }
+            if (ready) VehicleTripLoggerApp()
+            else MotorlogSplash { ready = true }
         }
     }
 }
@@ -388,7 +365,7 @@ fun VehicleTripLoggerApp() {
         (context as? ComponentActivity)?.enableEdgeToEdge(barStyle, barStyle)
     }
 
-    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+    MaterialTheme(colorScheme = if (dark) MotorlogDarkColors else lightColorScheme()) {
 
         Scaffold(
             topBar = {
@@ -1408,10 +1385,15 @@ fun InspectionRow(
 }
 
 
-internal fun uploadLogBorder(sent: Boolean, skipped: Boolean): BorderStroke? = when {
-    skipped -> BorderStroke(2.dp, Color(0xFFD27A19))
-    sent -> BorderStroke(2.dp, Color(0xFF39834D))
-    else -> null
+@Composable
+internal fun uploadLogBorder(sent: Boolean, skipped: Boolean): BorderStroke? {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background == Color.Black
+    return when {
+        skipped -> BorderStroke(2.dp, if (dark) colors.tertiary else Color(0xFFD27A19))
+        sent -> BorderStroke(2.dp, if (dark) colors.onSurfaceVariant else Color(0xFF39834D))
+        else -> null
+    }
 }
 
 @Composable

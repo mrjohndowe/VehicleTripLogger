@@ -1,3 +1,8 @@
 <resources>
-    <style name="Theme.VehicleTripLogger" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Theme.VehicleTripLogger.Base" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Theme.VehicleTripLogger" parent="Theme.VehicleTripLogger.Base" />
 </resources>
