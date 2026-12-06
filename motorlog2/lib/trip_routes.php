@@ -78,11 +78,12 @@ function trip_route_map(array $points, bool $live = false, float $rotation = 0, 
       <?php if (!$live): ?><polyline points="<?=esc($line)?>" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
       <polyline data-trip-path points="<?=esc($line)?>" fill="none" stroke="#1855c8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="<?=$sx?>" cy="<?=$sy?>" r="6" fill="#18764a" stroke="#fff" stroke-width="2"/>
-      <circle cx="<?=$ex?>" cy="<?=$ey?>" r="4" fill="#b82c38" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
+      <circle cx="<?=$ex?>" cy="<?=$ey?>" r="4" fill="#b82c38" stroke="#fff" stroke-width="1.5"/>
+      <g data-traffic-markers data-world="<?=$world?>" data-left="<?=$left?>" data-top="<?=$top?>"></g><?php endif; ?>
       </g>
       <g<?=$live?'':' data-trip-car class="trip-replay-car"'?> transform="translate(<?=$live?$ex:$sx?> <?=$live?$ey:$sy?>) rotate(<?=$bearing===null?0:$bearing+$rotation?>)">
         <?php if ($live && $bearing!==null): ?><path d="M0 -27 L-5 -19 H5 Z" fill="#c0172d" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
-        <g<?=$live?'':' transform="scale(.75)"'?>>
+        <g<?=$live?'':' transform="scale(.32)"'?>>
         <path d="M-9 -10 L-6 -17 H6 L9 -10 L12 -6 V12 Q12 15 9 15 H-9 Q-12 15 -12 12 V-6Z" fill="#c0172d" stroke="#fff" stroke-width="2"/>
         <path d="M-6 -10 H6 L8 -4 H-8Z M-7 6 H7 V10 H-7Z" fill="#f8fafc"/>
         </g>
@@ -108,7 +109,7 @@ function print_trip_route(PDO $db, int $id): never {
     $unit=settings($db)['unit'];
     header('Content-Type: text/html; charset=utf-8');
     header("Referrer-Policy: strict-origin-when-cross-origin");
-    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; base-uri 'none'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self' https://overpass.private.coffee; base-uri 'none'; frame-ancestors 'none'");
     ?>
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -135,11 +136,15 @@ function print_trip_route(PDO $db, int $id): never {
     <progress aria-label="Route replay progress" value="0" max="1"></progress>
     <span data-replay-elapsed></span>
 </div>
+<div class="trip-traffic" data-trip-traffic>
+    <button type="button" class="btn secondary" data-traffic-toggle aria-pressed="false">Show traffic lights and stop signs</button>
+    <span data-traffic-status role="status">Current map data from OpenStreetMap</span>
+</div>
 <?php endif; ?>
 </figure>
 <?php else: ?><p class="muted">No GPS route was recorded for this trip.</p><?php endif; ?>
 <?php if ($trip['notes']!==''): ?><section class="panel trip-view-notes"><h2>Notes</h2><p class="prewrap"><?=esc($trip['notes'])?></p></section><?php endif; ?>
 </main>
-<script src="assets/print.js" defer></script></body></html>
+<script src="assets/print.js" defer></script><?php if (count($points)>1): ?><script src="assets/trip-traffic.js" defer></script><?php endif; ?></body></html>
     <?php exit;
 }
