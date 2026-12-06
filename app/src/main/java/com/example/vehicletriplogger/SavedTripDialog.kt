@@ -91,6 +91,8 @@ internal fun SavedTripDialog(
                     if (trip.purpose.isNotBlank()) Text(trip.purpose)
                     Text("Odometer: ${trip.startOdometer} > ${trip.endOdometer} mi")
                     Text("Distance: ${"%.3f".format(trip.miles).trimEnd('0').trimEnd('.', ',')} mi")
+                    trip.durationMs?.let { Text("Duration: ${formatTripDuration(it)}") }
+                    trip.maxSpeedMps?.let { Text("Max speed: ${formatTripSpeed(it)}") }
                     if (trip.notes.isNotBlank()) Text(trip.notes)
                 }
             }

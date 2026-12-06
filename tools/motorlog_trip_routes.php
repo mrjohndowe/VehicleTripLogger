@@ -2,6 +2,21 @@
 declare(strict_types=1);
 
 function validated_trip_route(mixed $points): array {
+    if (is_array($points) && array_key_exists('points', $points)) {
+        $duration = $points['duration_ms'] ?? null;
+        $speed = $points['max_speed_mps'] ?? null;
+        if ($duration !== null && (!is_int($duration) || $duration < 0 || $duration > 8640000000)) {
+            fail('Invalid recording duration.', 422, 'invalid_route');
+        }
+        if ($speed !== null && ((!is_int($speed) && !is_float($speed)) ||
+            !is_finite((float)$speed) || $speed < 0 || $speed > 200)) {
+            fail('Invalid recorded max speed.', 422, 'invalid_route');
+        }
+        if (!is_array($points['points']) || !array_is_list($points['points'])) {
+            fail('Invalid route point list.', 422, 'invalid_route');
+        }
+        return ['points'=>validated_trip_route($points['points']), 'duration_ms'=>$duration, 'max_speed_mps'=>$speed];
+    }
     if (!is_array($points) || !array_is_list($points) || count($points) > 5000) {
         fail('Trip routes must contain at most 5,000 GPS points.', 422, 'invalid_route');
     }
@@ -69,7 +84,11 @@ function print_trip_route(PDO $db, int $id): never {
     $trip=require_row($db,'trips',$id,'Trip');
     $vehicle=vehicle_name(require_row($db,'vehicles',(int)$trip['vehicle_id'],'Vehicle'));
     $driver=$trip['driver_id'] ? val($db,'SELECT name FROM drivers WHERE id=?',[$trip['driver_id']]) : '';
-    $points=json_array((string)val($db,'SELECT points FROM trip_routes WHERE trip_id=?',[$id]));
+    $route=json_array((string)val($db,'SELECT points FROM trip_routes WHERE trip_id=?',[$id]));
+    $points=$route['points'] ?? $route;
+    $duration=$route['duration_ms'] ?? (count($points)>1 ? max(0,$points[count($points)-1]['time']-$points[0]['time']) : null);
+    $speed=$route['max_speed_mps'] ?? null;
+    $seconds=$duration===null ? null : intdiv($duration,1000);
     $unit=settings($db)['unit'];
     header('Content-Type: text/html; charset=utf-8');
     header("Referrer-Policy: strict-origin-when-cross-origin");
@@ -85,7 +104,10 @@ body{font:1rem system-ui,sans-serif;color:#17243a;padding:1rem;margin:auto;max-w
 <h2><?=esc($trip['purpose'])?></h2>
 <dl><dt>Date</dt><dd><?=esc($trip['trip_date'])?></dd><dt>Vehicle</dt><dd><?=esc($vehicle)?></dd>
 <dt>Driver</dt><dd><?=esc($driver ?: 'Unassigned')?></dd><dt>Odometer</dt><dd><?=esc($trip['start_odometer'])?> to <?=esc($trip['end_odometer'])?> <?=esc($unit)?></dd>
-<dt>Distance</dt><dd><?=esc(round((float)$trip['end_odometer']-(float)$trip['start_odometer'],3))?> <?=esc($unit)?></dd></dl>
+<dt>Distance</dt><dd><?=esc(round((float)$trip['end_odometer']-(float)$trip['start_odometer'],3))?> <?=esc($unit)?></dd>
+<?php if ($seconds!==null): ?><dt>Duration</dt><dd><?=sprintf('%d:%02d:%02d',intdiv($seconds,3600),intdiv($seconds,60)%60,$seconds%60)?></dd><?php endif; ?>
+<?php if ($speed!==null): ?><dt>Max speed</dt><dd><?=number_format($unit==='km' ? $speed*3.6 : $speed/0.44704,1)?> <?=$unit==='km' ? 'km/h' : 'mph'?></dd><?php endif; ?>
+</dl>
 <?php if ($points): ?><figure><?php trip_route_map($points); ?></figure>
 <?php else: ?><p>No GPS route was recorded for this trip.</p><?php endif; ?>
 <?php if ($trip['notes']!==''): ?><h2>Notes</h2><p class="notes"><?=esc($trip['notes'])?></p><?php endif; ?>

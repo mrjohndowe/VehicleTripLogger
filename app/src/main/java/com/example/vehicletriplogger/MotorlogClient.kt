@@ -53,13 +53,21 @@ internal class MotorlogClient(address: String, private val token: String) {
             .put("end_odometer", odometer(trip.endOdometer, workspace))
             .put("purpose", trip.route.ifBlank { trip.purpose.ifBlank { "Unspecified" } })
             .put("notes", notes)
-        if (trip.routePoints.isNotEmpty()) {
+        if (trip.routePoints.isNotEmpty() || trip.recordingDurationMs != null || trip.maxSpeedMps != null) {
             require(workspace.optBoolean("trip_routes")) { "Install the Motorlog2 trip route update before uploading GPS trips." }
-            data.put("route_points", JSONArray().apply {
+            val points = JSONArray().apply {
                 for (point in trip.routePoints) {
                     put(JSONObject().put("lat", point.lat).put("lon", point.lon).put("time", point.time))
                 }
-            })
+            }
+            if (trip.recordingDurationMs != null || trip.maxSpeedMps != null) {
+                require(workspace.optBoolean("trip_metrics")) { "Update Motorlog2 to upload trip duration and max speed." }
+                data.put("route_points", JSONObject().put("points", points)
+                    .put("duration_ms", trip.recordingDurationMs ?: JSONObject.NULL)
+                    .put("max_speed_mps", trip.maxSpeedMps ?: JSONObject.NULL))
+            } else {
+                data.put("route_points", points)
+            }
         }
         save("trip", "create", trip.id, data)
     }

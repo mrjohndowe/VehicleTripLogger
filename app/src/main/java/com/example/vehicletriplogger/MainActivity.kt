@@ -70,8 +70,11 @@ data class Trip(
     val motorlogDriverId: Int? = null,
     val motorlogSite: String = "",
     val vehicleName: String = "",
-    val routePoints: List<TripPoint> = emptyList()
+    val routePoints: List<TripPoint> = emptyList(),
+    val maxSpeedMps: Double? = null,
+    val recordingDurationMs: Long? = null
 ) {
+    val durationMs: Long? get() = recordingDurationMs ?: routeSampleDuration(routePoints)
     val route: String
         get() = if (startLocation.isNotBlank() && endLocation.isNotBlank()) "$startLocation > $endLocation" else ""
 
@@ -758,7 +761,9 @@ fun TripScreen(
                                 motorlogDriverId = selectedDriver?.id,
                                 motorlogSite = directory.site,
                                 vehicleName = selectedVehicle?.label.orEmpty(),
-                                routePoints = routePoints
+                                routePoints = routePoints,
+                                maxSpeedMps = TripRouteDraft.maxSpeedMps,
+                                recordingDurationMs = TripRouteDraft.durationMs.takeIf { it > 0 }
                             )
                         )
 

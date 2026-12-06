@@ -13,6 +13,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.IBinder
+import android.os.SystemClock
 import android.os.Looper
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -40,6 +42,36 @@ internal object TripRouteDraft {
         private set
     var recording by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    var maxSpeedMps by mutableStateOf<Double?>(null)
+        private set
+    var elapsedMs by mutableStateOf(0L)
+        private set
+    private var startedAt: Long? = null
+    val durationMs: Long
+        get() = elapsedMs + (startedAt?.let { SystemClock.elapsedRealtime() - it } ?: 0)
+
+    fun startTiming() {
+        startedAt = SystemClock.elapsedRealtime()
+        recording = true
+    }
+
+    fun stopTiming(context: Context) {
+        elapsedMs = durationMs
+        startedAt = null
+        recording = false
+        prefs(context).edit().putLong("duration_ms", elapsedMs).apply()
+    }
+
+    fun observeSpeed(context: Context, location: Location) {
+        val ageMs = SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000
+        if (ageMs !in 0L..10_000L) return
+        if (!location.hasSpeed() || (location.hasSpeedAccuracy() && location.speedAccuracyMetersPerSecond > 3f)) return
+        val speed = location.speed.toDouble()
+        if (!speed.isFinite() || speed !in 0.0..200.0 || speed <= (maxSpeedMps ?: -1.0)) return
+        maxSpeedMps = speed
+        prefs(context).edit().putString("max_speed_mps", speed.toString()).apply()
+    }
+
     private var loaded = false
 
     private fun prefs(context: Context) = context.getSharedPreferences("trip_route_draft", Context.MODE_PRIVATE)
@@ -48,17 +80,21 @@ internal object TripRouteDraft {
         if (loaded) return
         points = runCatching { Json.decodeFromString<List<TripPoint>>(prefs(context).getString(key, "[]") ?: "[]") }
             .getOrDefault(emptyList())
+        elapsedMs = prefs(context).getLong("duration_ms", routeSampleDuration(points) ?: 0L)
+        maxSpeedMps = prefs(context).getString("max_speed_mps", null)?.toDoubleOrNull()
         loaded = true
     }
 
     fun add(context: Context, point: TripPoint) {
         points = points + point
-        prefs(context).edit().putString(key, Json.encodeToString(points)).apply()
+        prefs(context).edit().putString(key, Json.encodeToString(points)).putLong("duration_ms", durationMs).apply()
     }
 
     fun clear(context: Context) {
         points = emptyList()
-        prefs(context).edit().remove(key).apply()
+        maxSpeedMps = null
+        elapsedMs = 0
+        prefs(context).edit().remove(key).remove("max_speed_mps").remove("duration_ms").apply()
     }
 }
 
@@ -101,8 +137,8 @@ class TripLocationService : Service(), LocationListener {
                 manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
                 else -> error("Turn on location services and allow precise location for GPS recording.")
             }
-            manager.requestLocationUpdates(provider, 15_000L, 0f, this, Looper.getMainLooper())
-            TripRouteDraft.recording = true
+            manager.requestLocationUpdates(provider, 1_000L, 0f, this, Looper.getMainLooper())
+            TripRouteDraft.startTiming()
             TripRouteDraft.error = null
         } catch (failure: RuntimeException) {
             TripRouteDraft.error = failure.message ?: "Could not start location recording."
@@ -113,6 +149,7 @@ class TripLocationService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (!TripRouteDraft.recording) return
+        TripRouteDraft.observeSpeed(this, location)
         val last = TripRouteDraft.points.lastOrNull()
         if (last != null && location.time - last.time < 14_000L) return
         TripRouteDraft.add(this, TripPoint(location.latitude, location.longitude, location.time))
@@ -134,7 +171,7 @@ class TripLocationService : Service(), LocationListener {
 
     override fun onDestroy() {
         manager.removeUpdates(this)
-        TripRouteDraft.recording = false
+        if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
         super.onDestroy()
     }
 }
@@ -157,6 +194,14 @@ internal fun TripRecordingControls() {
         if (it.values.any { granted -> granted }) start()
         else TripRouteDraft.error = "Allow location access to record a route."
     }
+    var displayDuration by remember { mutableStateOf(TripRouteDraft.durationMs) }
+    LaunchedEffect(TripRouteDraft.recording, TripRouteDraft.elapsedMs) {
+        displayDuration = TripRouteDraft.durationMs
+        while (TripRouteDraft.recording) {
+            delay(1_000)
+            displayDuration = TripRouteDraft.durationMs
+        }
+    }
     var confirmDiscard by remember { mutableStateOf(false) }
     if (confirmDiscard) {
         androidx.compose.material3.AlertDialog(
@@ -175,13 +220,34 @@ internal fun TripRecordingControls() {
             else if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
                 hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)) start()
             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        }) { Text(if (TripRouteDraft.recording) "Stop recording" else if (TripRouteDraft.points.isEmpty()) "Start recording location" else "Resume recording") }
-        if (!TripRouteDraft.recording && TripRouteDraft.points.isNotEmpty()) {
+        }) {
+            Text(when {
+                TripRouteDraft.recording -> "Stop recording"
+                TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0 -> "Resume recording"
+                else -> "Start recording location"
+            })
+        }
+        if (!TripRouteDraft.recording && (TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0)) {
             TextButton(onClick = { confirmDiscard = true }) { Text("Discard route") }
         }
     }
-    if (TripRouteDraft.recording || TripRouteDraft.points.isNotEmpty()) {
+    if (TripRouteDraft.recording || (TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0)) {
         Text("${TripRouteDraft.points.size} GPS points · ${if (TripRouteDraft.recording) "Recording" else "Ready to save"}")
     }
+    if (displayDuration > 0 || TripRouteDraft.recording) {
+        Text("Duration: ${formatTripDuration(displayDuration)}")
+    }
+    TripRouteDraft.maxSpeedMps?.let { Text("Max speed: ${formatTripSpeed(it)}") }
     TripRouteDraft.error?.let { Text(it) }
 }
+
+internal fun routeSampleDuration(points: List<TripPoint>): Long? =
+    if (points.size < 2) null else (points.last().time - points.first().time).coerceAtLeast(0L)
+
+internal fun formatTripDuration(ms: Long): String {
+    val seconds = ms / 1_000
+    return String.format(Locale.US, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+}
+
+internal fun formatTripSpeed(metersPerSecond: Double): String =
+    String.format(Locale.US, "%.1f mph", metersPerSecond / 0.44704)
