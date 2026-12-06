@@ -67,7 +67,7 @@ function trip_route_map(array $points, bool $live = false, float $rotation = 0, 
     $extraX=max(0,(abs(cos($angle))*$width+abs(sin($angle))*$height-$width)/2);
     $extraY=max(0,(abs(sin($angle))*$width+abs(cos($angle))*$height-$height)/2);
     ?>
-    <svg viewBox="0 0 <?=$width?> <?=$height?>" role="img" aria-label="<?=$live?'Current GPS location':'Recorded GPS trip route'?>">
+    <svg viewBox="0 0 <?=$width?> <?=$height?>"<?=$live?' preserveAspectRatio="xMidYMid slice"':''?> role="img" aria-label="<?=$live?'Current GPS location':'Recorded GPS trip route'?>">
       <rect width="100%" height="100%" fill="#e5eaf0"/>
       <g transform="rotate(<?=$rotation?> <?=$width/2?> <?=$height/2?>)">
       <?php for ($y=max(0,(int)floor(($top-$extraY)/256)); $y<min($tiles,ceil(($top+$height+$extraY)/256)); $y++):
@@ -86,15 +86,14 @@ function trip_route_map(array $points, bool $live = false, float $rotation = 0, 
         <path d="M-9 -10 L-6 -17 H6 L9 -10 L12 -6 V12 Q12 15 9 15 H-9 Q-12 15 -12 12 V-6Z" fill="#c0172d" stroke="#fff" stroke-width="2"/>
         <path d="M-6 -10 H6 L8 -4 H-8Z M-7 6 H7 V10 H-7Z" fill="#f8fafc"/>
       </g>
-      <g transform="translate(<?=$width-34?> 34)">
-        <circle r="23" fill="#151515" stroke="#fff"/>
-        <path transform="rotate(<?=$rotation?>)" d="M0 -17 L-6 8 L0 4 L6 8Z" fill="#ff586c"/>
-        <text y="16" text-anchor="middle" fill="#fff" font-size="10">N</text>
-      </g>
       <?php endif; ?>
     </svg>
-    <figcaption><?php if (!$live): ?><?=count($points)?> GPS samples. Green marks the start and red marks the end. <?php endif; ?>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</figcaption>
+    <?php if (!$live): ?><figcaption><?=count($points)?> GPS samples. Green marks the start and red marks the end. <?=trip_map_attribution()?></figcaption><?php endif; ?>
     <?php
+}
+
+function trip_map_attribution(): string {
+    return 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.';
 }
 
 function print_trip_route(PDO $db, int $id): never {

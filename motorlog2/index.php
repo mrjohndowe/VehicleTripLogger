@@ -111,8 +111,8 @@ try {
             $point=live_vehicles($db,$vehicle)[0] ?? null;
             header('Content-Type: text/html; charset=utf-8');
             header('Referrer-Policy: strict-origin-when-cross-origin');
-            header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'unsafe-inline'; frame-ancestors 'self'");
-            echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><style>body{margin:0;font:14px system-ui;color-scheme:light dark}figure{position:relative;margin:0}figure>svg{display:block;width:100%;height:260px}figcaption{padding:.3rem}.telemetry{position:absolute;left:.5rem;top:.5rem;z-index:1;padding:.45rem .65rem;border-radius:.45rem;background:#171717;color:#fff;box-shadow:0 1px 4px #0008}.telemetry strong,.telemetry small{display:block}</style><body>';
+            header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'self'");
+            echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><link rel="stylesheet" href="assets/app.css"><body class="live-map-document">';
             if ($point) {
                 $bearing=$point['bearing']===null ? null : fmod((float)$point['bearing'],360);
                 $declination=$point['declination']===null ? null : (float)$point['declination'];
@@ -130,9 +130,12 @@ try {
                 $speed=$point['speed']===null ? 'Speed unavailable' : number_format((float)$point['speed']*($km?3.6:2.236936),1).($km?' km/h':' mph');
                 $compass=['N','NE','E','SE','S','SW','W','NW'];
                 $direction=$bearing===null ? 'Course unavailable' : $compass[(int)round($bearing/45)%8].' · '.((int)round($bearing)%360).'° true';
-                echo '<figure><div class="telemetry"><strong>'.esc($speed).'</strong><small>'.esc($direction).'</small><small>'.esc($label).'</small></div>';
+                $name=vehicle_name(require_row($db,'vehicles',$vehicle,'Vehicle'));
+                echo '<figure><div class="live-map-stage"><div class="live-orientation">'.esc($label).'</div>';
+                echo '<div class="live-compass" aria-label="True north"><svg viewBox="0 0 36 36" aria-hidden="true"><path transform="rotate('.esc($rotation).' 18 18)" d="M18 5l-6 19 6-4 6 4Z" fill="#ff586c"/><text x="18" y="31" text-anchor="middle" fill="#fff" font-size="9">N</text></svg></div>';
+                echo '<div class="live-vehicle-callout"><strong>'.esc($name).'</strong><div><b>'.esc($speed).'</b><span>'.esc($direction).'</span></div></div>';
                 trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true,$rotation,$bearing);
-                echo '</figure>';
+                echo '</div><figcaption>'.trip_map_attribution().'</figcaption></figure>';
             }
             else echo '<p>No recent location.</p>';
             echo '</body></html>'; exit;
