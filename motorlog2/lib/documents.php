@@ -163,19 +163,28 @@ function document_list(PDO $db, string $type): array {
     return $out;
 }
 function weekly_statuses(PDO $db, array $vehicles): array {
-    $week=monday(today_iso()); $due=[]; $out=[];
+    $week=monday(today_iso()); $due=[]; $out=[]; $latest=[];
     foreach ($vehicles as $v) $out[$v['id']]=['status'=>'Not started','state'=>'not_started','overdue'=>false,'unresolved'=>0,'reference'=>null,'id'=>null,'week_start'=>$week,'due_next'=>next_monday($week)];
-    $docs=rows($db,"SELECT id,parent_id,status,reference,vehicle_id,week_start,due_next,issue_count FROM documents WHERE doc_type='inspection' AND vehicle_id IS NOT NULL ORDER BY week_start DESC,completed_at DESC,id DESC");
+    $docs=rows($db,"SELECT id,parent_id,status,reference,vehicle_id,document_day,completed_at,week_start,due_next,issue_count FROM documents WHERE doc_type='inspection' AND vehicle_id IS NOT NULL ORDER BY week_start DESC,completed_at DESC,id DESC");
     $old=array_map('intval',array_column(array_filter($docs, static fn($d)=>$d['status']==='submitted' && $d['parent_id']), 'parent_id'));
     foreach ($docs as $d) {
         $vid=$d['vehicle_id']; if (!isset($out[$vid]) || in_array((int)$d['id'],$old,true)) continue;
-        if ($d['status']==='submitted' && $d['week_start'] <= $week && !isset($due[$vid])) $due[$vid]=$d['due_next'];
+        if ($d['status']==='submitted') {
+            $order=[$d['document_day'],$d['completed_at'],(int)$d['id']];
+            if (!isset($latest[$vid]) || $order>$latest[$vid]) $latest[$vid]=$order;
+            if ($d['week_start'] <= $week && !isset($due[$vid])) $due[$vid]=$d['due_next'];
+        }
         if ($d['week_start']!==$week || in_array($out[$vid]['state'],['clear','findings'],true)) continue;
         if ($d['status']==='draft' && $out[$vid]['state']==='draft') continue;
         $s=$d['status']==='draft' ? ['Draft','draft'] : ((int)$d['issue_count']>0 ? ['Completed with findings','findings'] : ['Completed with no findings','clear']);
         $out[$vid]=[...$out[$vid],'status'=>$s[0],'state'=>$s[1],'reference'=>$d['reference'],'id'=>$d['id']];
     }
-    foreach (rows($db,"SELECT d.vehicle_id,COUNT(*) AS total FROM inspection_issues i JOIN documents d ON d.id=i.document_id WHERE i.status<>'resolved' GROUP BY d.vehicle_id") as $r) if (isset($out[$r['vehicle_id']])) $out[$r['vehicle_id']]['unresolved']=(int)$r['total'];
+    $latestVehicles=[];
+    foreach ($latest as $vid=>$order) $latestVehicles[$order[2]]=$vid;
+    foreach (rows($db,"SELECT document_id,COUNT(*) AS total FROM inspection_issues WHERE status<>'resolved' GROUP BY document_id") as $r) {
+        $vid=$latestVehicles[$r['document_id']] ?? null;
+        if ($vid!==null) $out[$vid]['unresolved']=(int)$r['total'];
+    }
     foreach ($vehicles as $v) {
         $vid=$v['id']; $oldWeek = substr($v['created_at'],0,10)<$week;
         $out[$vid]['overdue']=in_array($out[$vid]['state'],['not_started','draft'],true) && (isset($due[$vid]) ? $due[$vid]<=today_iso() : $oldWeek);
