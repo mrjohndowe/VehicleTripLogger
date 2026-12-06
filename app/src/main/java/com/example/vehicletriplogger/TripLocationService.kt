@@ -231,7 +231,7 @@ private fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 @Composable
-internal fun TripRecordingControls(vehicleId: Int?) {
+internal fun TripRecordingControls(vehicleId: Int?, onViewPreviousTrips: () -> Unit) {
     val context = LocalContext.current
     val service = Intent(context, TripLocationService::class.java)
     var shareLive by remember(vehicleId) { mutableStateOf(false) }
@@ -266,28 +266,29 @@ internal fun TripRecordingControls(vehicleId: Int?) {
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Cancel") } }
         )
     }
-    if (!TripRouteDraft.recording && vehicleId != null) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(checked = shareLive, onCheckedChange = { shareLive = it })
-            Text("Share live location with Motorlog users")
-        }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Checkbox(
+            checked = shareLive,
+            onCheckedChange = { shareLive = it },
+            enabled = vehicleId != null && !TripRouteDraft.recording
+        )
+        Text("Share live location with Motorlog users")
     }
-    Row {
-        Button(onClick = {
-            if (TripRouteDraft.recording) context.stopService(service)
-            else if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
-                hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)) start()
-            else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        }) {
-            Text(when {
-                TripRouteDraft.recording -> "Stop recording"
-                TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0 -> "Resume recording"
-                else -> "Start recording location"
-            })
-        }
-        if (!TripRouteDraft.recording && (TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0)) {
-            TextButton(onClick = { confirmDiscard = true }) { Text("Discard route") }
-        }
+    Button(onClick = {
+        if (TripRouteDraft.recording) context.stopService(service)
+        else if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
+            hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)) start()
+        else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }) {
+        Text(when {
+            TripRouteDraft.recording -> "Stop recording"
+            TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0 -> "Resume recording"
+            else -> "Start recording"
+        })
+    }
+    TextButton(onClick = onViewPreviousTrips) { Text("View previous trips") }
+    if (!TripRouteDraft.recording && (TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0)) {
+        TextButton(onClick = { confirmDiscard = true }) { Text("Discard route") }
     }
     if (TripRouteDraft.recording || (TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0)) {
         Text("${TripRouteDraft.points.size} GPS points · ${if (TripRouteDraft.recording) "Recording" else "Ready to save"}")
