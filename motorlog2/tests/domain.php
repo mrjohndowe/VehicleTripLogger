@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../lib/core.php';
 require __DIR__.'/../lib/fleet.php';
+require __DIR__.'/../lib/trip_routes.php';
 require __DIR__.'/../lib/documents.php';
 require __DIR__.'/../lib/services.php';
 
@@ -15,6 +16,7 @@ $v=insert_row($db,'vehicles',vehicle_fields(['kind'=>'car','make'=>'Dodge','mode
 $legacy=insert_row($db,'trips',['vehicle_id'=>$v,'trip_date'=>'2024-03-01','start_odometer'=>0,'end_odometer'=>130,'purpose'=>'Legacy trip','notes'=>'Preserve me','created_at'=>now_iso()]);
 $old=insert_row($db,'expenses',['vehicle_id'=>$v,'expense_date'=>'2024-03-05','category'=>'Fuel','vendor'=>'Legacy pump','description'=>'No recorded gallons','amount_minor'=>5900,'created_at'=>now_iso()]);
 migrate($db);migrate($db);
+$db->exec('CREATE TABLE IF NOT EXISTS trip_routes (trip_id INTEGER PRIMARY KEY, points TEXT NOT NULL)');
 ensure(schema_version($db)===SCHEMA_VERSION,'Wrong version');
 ensure(require_row($db,'trips',$legacy,'Trip')['driver_id']===null,'Unassigned legacy trip changed');
 ensure(require_row($db,'trips',$legacy,'Trip')['notes']==='Preserve me','Trip notes not preserved');
@@ -50,9 +52,14 @@ yes_fault(fn()=>money_value('0.123','USD'));
 ensure(money_value('0','JPY')===0 && money_value('1.234','BHD')===1234,'Currency precision');
 ensure(version_compare(release_version('v1.10.0'),release_version('1.9.0'),'>'),'Lexical instead of semantic version comparison');
 ensure(release_version('v1.10.0-rc.1')===null && release_version('garbage')===null && release_version('01.1.0')===null,'Invalid tags accepted');
-$release=['tag_name'=>'v1.10.0','published_at'=>'2026-09-18','draft'=>false,'prerelease'=>false,'assets'=>[['name'=>'Motorlog-Windows.zip','browser_download_url'=>'https://github.com/judge/example/releases/download/v1.10.0/Motorlog-Windows.zip']]];
-$r=release_candidate($release,'judge/example');ensure($r['download_label']==='Application ZIP','App asset not used');
-$release['assets'][0]['browser_download_url']='https://example.org/Motorlog-Windows.zip';
-$r=release_candidate($release,'judge/example');ensure($r['download']==='https://github.com/judge/example/archive/refs/tags/v1.10.0.zip','Tagged source fallback invalid');
-$release['prerelease']=true;ensure(release_candidate($release,'judge/example')===null,'Prerelease accepted');
+$release=['tag_name'=>'motorlog-v1.10.0','published_at'=>'2026-09-18','draft'=>false,'prerelease'=>false,
+    'assets'=>[['name'=>'Motorlog2-XAMPP-v1.10.0.zip','browser_download_url'=>'https://github.com/judge/example/releases/download/motorlog-v1.10.0/Motorlog2-XAMPP-v1.10.0.zip']]];
+$r=release_candidate($release,'judge/example');
+ensure($r['download_label']==='Application ZIP' && $r['version']==='1.10.0','Motorlog2 release asset not used');
+ensure(release_candidate(array_replace($release,['tag_name'=>'v1.10.0']),'judge/example')===null,'Android tag accepted as a website release');
+ensure(release_candidate(array_replace($release,['assets'=>[]]),'judge/example')===null,'Release without an installer accepted');
+ensure(release_candidate(array_replace($release,['draft'=>true]),'judge/example')===null,'Draft release accepted');
+ensure(release_candidate(array_replace($release,['prerelease'=>true]),'judge/example')===null,'Prerelease accepted');
+$release['assets'][0]['browser_download_url']='https://example.org/Motorlog2-XAMPP-v1.10.0.zip';
+ensure(release_candidate($release,'judge/example')===null,'External asset accepted');
 echo "PASS: additive legacy migration, fixed-point money, missing and partial fuel, US MPG km conversion, calendar and release policy\n";

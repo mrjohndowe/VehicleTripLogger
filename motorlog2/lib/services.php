@@ -31,39 +31,62 @@ function release_version(mixed $tag): ?string {
 }
 function clean_repo(mixed $v): string {
     $r=text_field($v,'GitHub owner/repository',142);
-    if ($r!=='' && (!preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/D',$r) || str_contains($r,'..') || str_ends_with($r,'.git'))) fail('Enter a public GitHub repository as owner/repository, not a URL.');
+    if ($r!=='' && (!preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/D',$r) || str_contains($r,'..') || str_ends_with($r,'.git'))) fail('Enter a GitHub repository as owner/repository.');
     return $r;
 }
 function release_candidate(array $r, string $repo): ?array {
-    if (($r['draft'] ?? true)!==false || ($r['prerelease'] ?? true)!==false || empty($r['published_at']) || !($version=release_version($r['tag_name'] ?? null))) return null;
-    $tag=$r['tag_name'];
-    $prefix='https://github.com/'.$repo.'/';
-    $download=$prefix.'archive/refs/tags/'.rawurlencode($tag).'.zip';
-    $downloadType='Tagged source ZIP';
-    $zips=[];
-    foreach (($r['assets'] ?? []) as $a) {
-        $url=$a['browser_download_url'] ?? ''; $name=$a['name'] ?? '';
-        if (!is_string($url) || !is_string($name) || strncasecmp($url,$prefix.'releases/download/',strlen($prefix.'releases/download/'))!==0 || !preg_match('~^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/releases/download/[^/?#]+/[^/?#]+$~Di',$url)) continue;
-        if (str_ends_with(strtolower($name),'.zip') && !preg_match('/(?:source|symbols|debug|checksums|docs)/i',$name)) $zips[]=['url'=>$url,'score'=>preg_match('/motorlog|application|windows/i',$name) ? 1 : 0];
+    $tag=$r['tag_name'] ?? null;
+    if (($r['draft'] ?? true)!==false || ($r['prerelease'] ?? true)!==false || empty($r['published_at']) ||
+        !is_string($tag) || !str_starts_with($tag,'motorlog-v') || !($version=release_version(substr($tag,9))) || $tag!=='motorlog-v'.$version) return null;
+    $prefix='https://github.com/'.$repo.'/releases/';
+    $name='Motorlog2-XAMPP-v'.$version.'.zip';
+    $download=$prefix.'download/'.$tag.'/'.$name;
+    foreach (($r['assets'] ?? []) as $asset) {
+        if (($asset['name'] ?? null)===$name && isset($asset['browser_download_url']) &&
+            is_string($asset['browser_download_url']) && strcasecmp($asset['browser_download_url'],$download)===0) {
+            return ['version'=>$version,'tag'=>$tag,'download'=>$download,'download_label'=>'Application ZIP',
+                'notes'=>$prefix.'tag/'.$tag,'published_at'=>$r['published_at']];
+        }
     }
-    if ($zips) { usort($zips,static fn($a,$b)=>$b['score']<=>$a['score']); $download=$zips[0]['url']; $downloadType='Application ZIP'; }
-    return ['version'=>$version,'tag'=>$tag,'download'=>$download,'download_label'=>$downloadType,'notes'=>$prefix.'releases/tag/'.rawurlencode($tag),'published_at'=>$r['published_at']];
+    return null;
 }
 function github_read(string $repo, string $route): array {
-    $ctx=stream_context_create(['http'=>['method'=>'GET','follow_location'=>0,'timeout'=>4,'ignore_errors'=>true,
-        'header'=>"User-Agent: Motorlog-Release-Checker\r\nAccept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n"],
+    $headers="User-Agent: Motorlog-Release-Checker\r\nAccept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
+    $token=getenv('MOTORLOG_GITHUB_TOKEN');
+    if (is_string($token) && preg_match('/^[A-Za-z0-9_]+$/D',$token)) $headers.="Authorization: Bearer $token\r\n";
+    $ctx=stream_context_create(['http'=>['method'=>'GET','follow_location'=>0,'timeout'=>4,'ignore_errors'=>true,'header'=>$headers],
         'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
-    $raw=@file_get_contents('https://api.github.com/repos/'.$repo.'/releases'.$route,false,$ctx,0,2_000_000);
+    $raw=@file_get_contents('https://api.github.com/repos/'.$repo.$route,false,$ctx,0,2_000_000);
     $status=0;
     foreach (($http_response_header ?? []) as $h) if (preg_match('/^HTTP\/\S+ (\d+)/',$h,$m)) $status=(int)$m[1];
     return [$status,is_string($raw) ? json_array($raw) : []];
+}
+function latest_motorlog_release(string $repo): array {
+    [$status,$refs]=github_read($repo,'/git/matching-refs/tags/motorlog-v');
+    if ($status!==200) return [$status,null];
+    $tags=[];
+    foreach ($refs as $ref) {
+        $name=$ref['ref'] ?? '';
+        if (is_string($name) && preg_match('~^refs/tags/(motorlog-v([0-9]+\.[0-9]+\.[0-9]+))$~D',$name,$m) && release_version($m[2])) {
+            $tags[$m[1]]=$m[2];
+        }
+    }
+    uasort($tags,static fn($a,$b)=>version_compare($b,$a));
+    foreach (array_keys($tags) as $tag) {
+        [$status,$release]=github_read($repo,'/releases/tags/'.$tag);
+        if ($status===404) continue;
+        if ($status!==200) return [$status,null];
+        $candidate=release_candidate($release,$repo);
+        if ($candidate) return [200,$candidate];
+    }
+    return [200,null];
 }
 function updates_check(PDO $db, bool $manual): array {
     $repo=settings($db)['github_repo']; $installed=installed_version();
     $base=['installed'=>$installed,'repo'=>$repo,'latest'=>null,'available'=>false];
     if ($repo==='') return [...$base,'state'=>'unconfigured','message'=>'Set a GitHub owner/repository in Settings to enable update checks.'];
     clean_repo($repo);
-    $cache=private_file('release-'.hash('sha256',strtolower($repo)).'.json');
+    $cache=private_file('motorlog-release-'.hash('sha256',strtolower($repo)).'.json');
     $guard=fopen(private_file('releases.guard'),'c+b');
     if ($guard) { @chmod(private_file('releases.guard'),0600); flock($guard,LOCK_EX); }
     try {
@@ -71,17 +94,7 @@ function updates_check(PDO $db, bool $manual): array {
         $age=time()-(int)($saved['checked'] ?? 0);
         $ttl=$manual ? 60 : (($saved['state'] ?? '')==='offline' ? 300 : 3600);
         if (!$saved || $age >= $ttl) {
-            [$status,$r]=github_read($repo,'/latest');
-            $latest=$status===200 ? release_candidate($r,$repo) : null;
-            if (!$latest && in_array($status,[200,404],true)) {
-                [$fallbackStatus,$many]=github_read($repo,'?per_page=30');
-                if ($fallbackStatus===200) foreach ($many as $candidate) {
-                    if (!is_array($candidate)) continue;
-                    $release=release_candidate($candidate,$repo);
-                    if ($release && (!$latest || version_compare($release['version'],$latest['version'],'>'))) $latest=$release;
-                }
-                else $status=$fallbackStatus;
-            }
+            [$status,$latest]=latest_motorlog_release($repo);
             $state=$latest ? 'release' : ($status===200 || $status===404 ? 'not_found' : 'offline');
             $saved=['checked'=>time(),'state'=>$state,'latest'=>$latest];
             atomic_private($cache,json_text($saved));
@@ -90,7 +103,7 @@ function updates_check(PDO $db, bool $manual): array {
     $latest=$saved['latest'] ?? null; $available=$latest && release_version($installed) && version_compare($latest['version'],release_version($installed),'>');
     $message=match ($saved['state']) {
       'release'=>$available ? 'A newer stable release is available.' : 'You’re on the latest available stable release.',
-      'not_found'=>'No valid published stable release was found, or the repository is inaccessible.',
+      'not_found'=>'No published Motorlog2 release was found, or the repository is inaccessible.',
       default=>'GitHub could not be reached. Your workspace is unaffected; try again later.',
     };
     return [...$base,'latest'=>$latest,'available'=>(bool)$available,'state'=>$saved['state'],'message'=>$message];

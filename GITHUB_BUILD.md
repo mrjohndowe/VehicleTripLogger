@@ -1,5 +1,15 @@
 # Vehicle Trip Logger APK releases
 
+## Motorlog2 website releases
+
+The website has its own version in `motorlog2/VERSION`. When releasing a website update, bump that file and the fallback version in `motorlog2/desktop/motorlog.py` together. A version bump pushed to the release branch runs **Release Motorlog2 website**, which publishes a `motorlog-vX.Y.Z` release with a `Motorlog2-XAMPP-vX.Y.Z.zip` download. The workflow also supports manual runs from the release branch.
+
+In Motorlog2, set the GitHub repository under **Settings → Release updates**. For a private repository, set `MOTORLOG_GITHUB_TOKEN` in the PHP server environment to a fine-grained GitHub token scoped to the repository with read-only Contents permission. Keep it out of Git and the web root. The browser will need a GitHub session with repository access to download a private release asset.
+
+The ZIP contains the website and the desktop bundle. Back up the installed application and its private data before copying the files from the ZIP's `motorlog/` folder over the existing installation. The release checker only offers a download.
+
+## Android APK releases
+
 Each push to `main` or `master` builds a signed Android release APK and publishes it under [GitHub Releases](https://github.com/mrjohndowe/VehicleTripLogger/releases). The workflow builds the tip of the push, so a push containing multiple commits produces one release.
 
 The version uses `1.0.<code>`, where the Android version code is the workflow run number plus one. This makes the first release code higher than the original debug APK's code of 1. Rerunning the same workflow run reuses its version and release tag. Starting a new run from **Actions → Release Android APK → Run workflow** on the release branch assigns a new version.

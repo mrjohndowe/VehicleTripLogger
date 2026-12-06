@@ -30,7 +30,7 @@ except ImportError:
     Image = ImageTk = None
 
 VERSION_FILE = Path(__file__).with_name('VERSION')
-VERSION = VERSION_FILE.read_text(encoding='utf-8').strip() if VERSION_FILE.is_file() else '1.0.0'
+VERSION = VERSION_FILE.read_text(encoding='utf-8').strip() if VERSION_FILE.is_file() else '1.0.1'
 PREF_DIR = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / '.config'))) / 'motorlog2'
 PREF_FILE = PREF_DIR / 'preferences.json'
 LIGHT = dict(bg='#f6f7fb', surface='#ffffff', subtle='#eef0f7', ink='#20243a', muted='#666d85', primary='#6247dc', soft='#ece8ff', warn='#a2631b', bad='#ae3648', good='#087b5f', line='#e2e4ee')

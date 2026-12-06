@@ -1,0 +1,35 @@
+name: Release Motorlog2 website
+
+on:
+  push:
+    branches: [main, master]
+    paths: [motorlog2/VERSION]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package and publish Motorlog2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat motorlog2/VERSION)
+          if [[ ! $version =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]; then
+            echo '::error::motorlog2/VERSION must contain a stable version such as 1.0.1.'
+            exit 1
+          fi
+          tag="motorlog-v$version"
+          asset="$RUNNER_TEMP/Motorlog2-XAMPP-v$version.zip"
+          if gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/motorlog-assets.txt"; then
+            grep -Fxq "$(basename "$asset")" "$RUNNER_TEMP/motorlog-assets.txt" && exit 0
+            echo "::error::Release $tag already exists without its expected package. Publish a new version."
+            exit 1
+          fi
+          python3 motorlog2/tools/package_release.py --source-zip "$asset"
+          gh release create "$tag" "$asset" --target "$GITHUB_SHA" \
+            --title "Motorlog2 $version" --notes "Motorlog2 website and desktop bundle for XAMPP." --latest=false
