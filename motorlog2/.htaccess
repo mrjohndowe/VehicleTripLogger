@@ -7,3 +7,6 @@ SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
 <FilesMatch "^(?:VERSION|README|\.env.*|\..+)$">
     Require all denied
 </FilesMatch>
+
+# Shared hosting: uncomment only after verifying private-storage returns HTTP 403.
+# SetEnv MOTORLOG_SHARED_HOSTING 1

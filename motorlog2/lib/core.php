@@ -22,6 +22,25 @@ function installed_version(): string { return trim((string)file_get_contents(APP
 function preview_mode(): bool { return (PHP_SAPI === 'cli-server' || PHP_SAPI === 'cli') && getenv('MOTORLOG_DEMO') === '1'; }
 function normalized_path(string $value): string { $p = rtrim(str_replace('\\', '/', $value), '/'); return PHP_OS_FAMILY === 'Windows' ? strtolower($p) : $p; }
 
+/** Explicit opt-in: never silently switch storage for an existing workspace. */
+function shared_private_root(string $app): string {
+    $folder = $app . '/private-storage';
+    $policy = "Require all denied";
+    $real = realpath($folder);
+    if ($real === false || normalized_path($real) !== normalized_path($folder)
+        || !is_dir($real)
+        || is_link($folder) || is_link($folder . '/.htaccess')
+        || trim((string)@file_get_contents($folder . '/.htaccess')) !== $policy) {
+        fail('Shared hosting requires a writable private-storage folder with its deny-all .htaccess intact.', 503, 'storage');
+    }
+    $probe = @tempnam($real, '.probe-');
+    if ($probe === false || normalized_path(dirname($probe)) !== normalized_path($real)) {
+        if ($probe !== false) @unlink($probe);
+        fail('Shared hosting private storage is not writable.', 503, 'storage');
+    }
+    @unlink($probe);
+    return $real;
+}
 function private_root(): string {
     static $path;
     if (isset($path)) return $path;
@@ -30,6 +49,9 @@ function private_root(): string {
     if ($documentRoot === '') $documentRoot = dirname($app);
     $documentRoot = realpath($documentRoot) ?: $documentRoot;
     $custom = getenv('MOTORLOG_DATA_DIR');
+    if (!$custom && getenv('MOTORLOG_SHARED_HOSTING') === '1') {
+        return $path = shared_private_root($app);
+    }
     $desired = $custom ?: dirname($documentRoot) . '/motorlog-private/' . basename($app);
     if (!preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $desired) || preg_match('~(?:^|[\\\\/])\.\.(?:[\\\\/]|$)~', $desired)) fail('MOTORLOG_DATA_DIR must be an absolute path outside the document root.', 503, 'storage');
     $web = normalized_path($documentRoot);
