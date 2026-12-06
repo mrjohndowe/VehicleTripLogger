@@ -12,7 +12,7 @@ The ZIP contains the website and the desktop bundle. Back up the installed appli
 
 Each push to `main` or `master` builds a signed Android release APK and publishes it under [GitHub Releases](https://github.com/mrjohndowe/VehicleTripLogger/releases). The workflow builds the tip of the push, so a push containing multiple commits produces one release.
 
-The version uses `1.0.<code>`, where the Android version code is the workflow run number plus one. This makes the first release code higher than the original debug APK's code of 1. Rerunning the same workflow run reuses its version and release tag. Starting a new run from **Actions → Release Android APK → Run workflow** on the release branch assigns a new version.
+The version uses `1.1.<code>`, where the Android version code is the workflow run number plus one. This makes the first release code higher than the original debug APK's code of 1. Rerunning the same workflow run reuses its version and release tag. Starting a new run from **Actions → Release Android APK → Run workflow** on the release branch assigns a new version.
 
 ## Configure signing once
 
@@ -35,6 +35,22 @@ Keep a secure backup of the keystore and password. Android requires the same sig
 
 ## Download and install
 
-Open the version you want under **Releases** and download `VehicleTripLogger-v1.0.<code>.apk` from **Assets**. Open the APK on your Android phone and allow installs from that source if prompted.
+Open the version you want under **Releases** and download `VehicleTripLogger-v1.1.<code>.apk` from **Assets**. Open the APK on your Android phone and allow installs from that source if prompted.
 
 If you previously installed a debug APK signed with a different key, back up any trip or inspection data you need before uninstalling it. Android requires that uninstall before installing the first release APK signed with the new key.
+
+## Motorlog2 roles and live view
+
+Upgrade existing Motorlog2 databases to schema 4 after backing up the private data. Run
+`php tools/console.php migrate --backed-up` from the Motorlog2 installation with the
+same private-data configuration as Apache. Existing accounts retain administrator access.
+
+Administrators manage accounts under **User accounts**. A User can add trips, work
+with inspections, and view trip and live maps. Use a personal API token from the
+account's Settings to connect the Android app. User accounts cannot upload fuel.
+
+On Android, sync the workspace, select the Motorlog vehicle in the trip form, and
+enable **Share live location with Motorlog users** before starting a recording.
+The phone sends its latest GPS sample while recording. The website's **Live view**
+and the Android live view in **Settings** show the location and speed. A sample
+expires from the live view after 45 seconds.

@@ -1,13 +1,16 @@
-import {$,boot,ui,esc,num,money,shortDate,day,localTimestamp,unit,vehicle,face,yn,api,save,url,localGet,localSet,themeToggle,icon,glyph,btn,link,iconButton,chip,empty,banner,heading,block,td,titleCell,field,formGrid,values,dialog,simpleForm,confirmation,inlineError,setupCatalog,vehicleFields,toast} from './ui.js';
+import {$,boot,ui,isAdmin,esc,num,money,shortDate,day,localTimestamp,unit,vehicle,face,yn,api,save,url,localGet,localSet,themeToggle,icon,glyph,btn,link,iconButton,chip,empty,banner,heading,block,td,titleCell,field,formGrid,values,dialog,simpleForm,confirmation,inlineError,setupCatalog,vehicleFields,toast} from './ui.js';
 import {recordsPages,garageCards,bindFilters} from './records.js';
 import {workflowPages} from './workflows.js';
 
 const root=$('#app');
 const backButton=$('#workspace-back-button').innerHTML;
 const a=ui.actions;
-const groups=[['Workspace',[["dashboard","grid","Dashboard"],["vehicles","car","Vehicles"],["trips","route","Trip log"],["expenses","wallet","Fuel & expenses"]]],['Management',[["mechanics","tool","Mechanics"],["drivers","users","Drivers"],["inspections","clipboard","Weekly inspections"],["sales","document","Bills of sale"]]],['Preferences',[["settings","settings","Settings"]]]];
+const groups=[['Workspace',[["dashboard","grid","Dashboard"],["vehicles","car","Vehicles"],["trips","route","Trip log"],["live","pin","Live view"],["expenses","wallet","Fuel & expenses"]]],['Management',[["mechanics","tool","Mechanics"],["drivers","users","Drivers"],["inspections","clipboard","Weekly inspections"],["sales","document","Bills of sale"]]],['Preferences',[["settings","settings","Settings"],["accounts","users","User accounts"]]]];
 const navItems=groups.flatMap(g=>g[1]);
-const pages={dashboard,...recordsPages,...workflowPages,settings};
+const pages={dashboard,...recordsPages,...workflowPages,settings,live,accounts};
+const userPages=['trips','live','inspections','settings'];
+const canOpen=page=>Object.hasOwn(pages,page)&&(isAdmin()||userPages.includes(page));
+const home=()=>isAdmin()?'dashboard':'trips';
 let offline='',mobileOpen=false,tokens=null,tokensLoading=false,updatesStarted=false;
 const brand=()=>`<div class="brand"><img src="assets/logo.svg" alt=""><span><span class="wordmark">Motorlog<span style="color:var(--primary)">.</span></span><small>VEHICLE WORKSPACE</small></span></div>`;
 function updateWorkspaceClock(){
@@ -18,9 +21,9 @@ const statusTone={clear:'good',findings:'warn',draft:'purple',not_started:'neutr
 const highlight=(text,type='highlight')=>`<span class="${type}">${esc(text)}</span>`;
 const pageName=()=>navItems.find(x=>x[0]===ui.page)?.[2]||'Dashboard';
 const mode=()=>document.documentElement.dataset.theme||'light';
-function readHash(){const parsed=location.hash.substring(1).split('?')[0];return Object.hasOwn(pages,parsed)?parsed:'dashboard';}
+function readHash(){const parsed=location.hash.substring(1).split('?')[0];return canOpen(parsed)?parsed:home();}
 function visit(page){
- if(!Object.hasOwn(pages,page))return;
+ if(!canOpen(page))return;
  if(ui.page!==page)history.pushState({motorlogBack:true},'',`#${page}`);
  showPage(page);
 }
@@ -31,21 +34,21 @@ function showPage(page){
 }
 a.back=()=>{
  if(history.state?.motorlogBack){history.back();return;}
- history.replaceState(history.state,'','#dashboard');
- showPage('dashboard');
+ history.replaceState(history.state,'',`#${home()}`);
+ showPage(home());
 };
 function shell(){
  const actor=ui.data?.actor||boot.actor||{};const name=actor.display_name||'Administrator';
  const outstanding=ui.data?.vehicles.some(v=>v.inspection.overdue||v.inspection.unresolved);
- return `<div class="shell"><aside id="sidebar" class="sidebar${mobileOpen?' open':''}" aria-label="Main navigation">${brand()}${groups.map(([group,items])=>`<div class="side-group"><div class="side-label">${esc(group)}</div><nav aria-label="${esc(group)}">${items.map(([id,ic,label])=>`<a href="#${id}" data-action="nav" data-id="${id}" class="nav-item${ui.page===id?' active':''}" ${ui.page===id?'aria-current="page"':''}>${icon(ic,18)}<span>${esc(label)}</span></a>`).join('')}</nav></div>`).join('')}
- <div class="sidebar-foot"><a class="desktop-link" href="${esc(url('download'))}" download><span class="dl-icon">${icon('download',17)}</span><span><strong>Download Python app</strong><small>Windows desktop</small></span><span class="trail">${icon('upRight',13)}</span></a><button type="button" class="profile" data-action="profile"><span class="avatar">${esc(face(name))}</span><span><strong>${esc(name)}</strong><small>Administrator</small></span><span class="muted">${icon('dropdown',14)}</span></button></div></aside>
- <button type="button" class="mobile-backdrop${mobileOpen?' open':''}" data-action="mobile" aria-label="Close navigation"></button><div class="workspace"><header class="topbar"><div class="crumbs"><button type="button" class="icon-btn mobile-menu" data-action="mobile" aria-controls="sidebar" aria-expanded="${mobileOpen}" aria-label="Open navigation">${icon('menu',20)}</button>${ui.page!=='dashboard'||history.state?.motorlogBack?backButton:''}<span class="crumb-root">${icon('home',16)}</span><span class="crumb-root">Workspace</span><span class="crumb-root crumb-sep">${icon('right',12)}</span><span class="crumb-now">${esc(pageName())}</span></div><div class="top-tools"><button type="button" class="search-bar" data-action="search" aria-label="Search workspace">${icon('search',15)}<span>Search workspace...</span><kbd>Ctrl K</kbd></button><div class="top-rule"></div><button type="button" class="icon-btn" data-action="theme" aria-label="${mode()==='dark'?'Switch to light mode':'Switch to dark mode'}" title="Toggle theme">${icon(mode()==='dark'?'sun':'moon',18)}</button><button type="button" class="icon-btn" data-action="notifications" aria-label="Inspection notifications" title="Inspection notifications">${icon('bell',18)}${outstanding?'<i class="notification-dot"></i>':''}</button></div></header>
+ return `<div class="shell"><aside id="sidebar" class="sidebar${mobileOpen?' open':''}" aria-label="Main navigation">${brand()}${groups.map(([group,items])=>[group,items.filter(([id])=>canOpen(id))]).filter(([,items])=>items.length).map(([group,items])=>`<div class="side-group"><div class="side-label">${esc(group)}</div><nav aria-label="${esc(group)}">${items.map(([id,ic,label])=>`<a href="#${id}" data-action="nav" data-id="${id}" class="nav-item${ui.page===id?' active':''}" ${ui.page===id?'aria-current="page"':''}>${icon(ic,18)}<span>${esc(label)}</span></a>`).join('')}</nav></div>`).join('')}
+ <div class="sidebar-foot"><a class="desktop-link" href="${esc(url('download'))}" download><span class="dl-icon">${icon('download',17)}</span><span><strong>Download Python app</strong><small>Windows desktop</small></span><span class="trail">${icon('upRight',13)}</span></a><button type="button" class="profile" data-action="profile"><span class="avatar">${esc(face(name))}</span><span><strong>${esc(name)}</strong><small>${isAdmin()?'Administrator':'User'}</small></span><span class="muted">${icon('dropdown',14)}</span></button></div></aside>
+ <button type="button" class="mobile-backdrop${mobileOpen?' open':''}" data-action="mobile" aria-label="Close navigation"></button><div class="workspace"><header class="topbar"><div class="crumbs"><button type="button" class="icon-btn mobile-menu" data-action="mobile" aria-controls="sidebar" aria-expanded="${mobileOpen}" aria-label="Open navigation">${icon('menu',20)}</button>${ui.page!==home()||history.state?.motorlogBack?backButton:''}<span class="crumb-root">${icon('home',16)}</span><span class="crumb-root">Workspace</span><span class="crumb-root crumb-sep">${icon('right',12)}</span><span class="crumb-now">${esc(pageName())}</span></div><div class="top-tools"><button type="button" class="search-bar" data-action="search" aria-label="Search workspace">${icon('search',15)}<span>Search workspace...</span><kbd>Ctrl K</kbd></button><div class="top-rule"></div><button type="button" class="icon-btn" data-action="theme" aria-label="${mode()==='dark'?'Switch to light mode':'Switch to dark mode'}" title="Toggle theme">${icon(mode()==='dark'?'sun':'moon',18)}</button><button type="button" class="icon-btn" data-action="notifications" aria-label="Inspection notifications" title="Inspection notifications">${icon('bell',18)}${outstanding?'<i class="notification-dot"></i>':''}</button></div></header>
  <main id="main" class="content">${offline?`<div style="margin-bottom:12px">${banner(offline,'warn')}${btn('Retry connection','refresh',{iconName:'refresh',small:true})}</div>`:''}${ui.data?pages[ui.page]():offline?block('Workspace unavailable','',empty('refresh','Could not reach Motorlog','Try again when the website is back online.',btn('Retry','refresh',{iconName:'refresh',style:'primary'}))):`<div class="loading-block"><i class="spinner"></i> Loading workspace…</div>`}${ui.data?`<footer class="workspace-foot"><span>${esc(ui.data.settings.site_name)} · Vehicle workspace</span><span>${ui.data.demo?'Demo workspace · ':''}v${esc(ui.data.version)}</span></footer>`:''}</main></div></div>`;
 }
-function render(){root.innerHTML=shell();updateWorkspaceClock();root.setAttribute('aria-busy',String(!ui.data&&!offline));bindFilters(root);if(ui.page==='settings'&&ui.data)void loadTokens();}
+function render(){root.innerHTML=shell();updateWorkspaceClock();root.setAttribute('aria-busy',String(!ui.data&&!offline));bindFilters(root);if(ui.page==='settings'&&ui.data)void loadTokens();if(ui.page==='live')void loadLive();if(ui.page==='accounts')void loadAccounts();}
 ui.render=render;
 ui.refresh=async (manual=false)=>{
- try{const response=await api('state');ui.data=response;offline='';render();if(manual)toast('Workspace refreshed.');if(!updatesStarted){updatesStarted=true;void checkUpdates(false);}}
+ try{const response=await api('state');ui.data=response;if(!canOpen(ui.page))ui.page=home();offline='';render();if(manual)toast('Workspace refreshed.');if(!updatesStarted){updatesStarted=true;void checkUpdates(false);}}
  catch(e){offline=e.message;render();if(manual)toast(e.message,'bad');}
 };
 function jump(label,page){return `<button type="button" class="link-button" data-action="nav" data-id="${page}">${esc(label)} ${icon('arrow',15)}</button>`;}
@@ -70,16 +73,19 @@ a.nav=(id,e)=>{e?.preventDefault();e?.target.closest('dialog')?.close();visit(id
 a.mobile=()=>{mobileOpen=!mobileOpen;render();}; a.refresh=()=>ui.refresh(true); a.theme=()=>themeToggle();
 a.search=()=>{
  const d=dialog('Search workspace','Jump to a section or open a saved record.',`<div class="modal-body"><input class="search-input" type="search" placeholder="Search vehicles, drivers, sections..." aria-label="Search records" autofocus><div class="search-results" data-search-results></div></div>`);
- const input=$('input',d),results=$('[data-search-results]',d);const refresh=()=>{const q=input.value.trim().toLowerCase();const base=navItems.map(([id,i,l])=>({text:l,sub:'Workspace section',i,a:'nav',id}));
- const data=ui.data;const hits=data?[...data.vehicles.map(v=>({text:v.name,sub:`Vehicle · ${v.plate||'Open profile'}`,i:'car',a:'vehicleView',id:v.id})),...data.drivers.map(d=>({text:d.name,sub:'Driver',i:'users',a:'driverView',id:d.id})),...data.inspections.map(d=>({text:d.reference,sub:`Inspection · ${d.vehicle_name}`,i:'clipboard',a:'inspectionOpen',id:d.id})),...data.sales.map(d=>({text:d.reference,sub:`Agreement · ${d.vehicle_name}`,i:'document',a:'saleOpen',id:d.id}))]:[];
+ const input=$('input',d),results=$('[data-search-results]',d);const refresh=()=>{const q=input.value.trim().toLowerCase();const base=navItems.filter(([id])=>canOpen(id)).map(([id,i,l])=>({text:l,sub:'Workspace section',i,a:'nav',id}));
+ const data=ui.data;const hits=data&&isAdmin()?[...data.vehicles.map(v=>({text:v.name,sub:`Vehicle · ${v.plate||'Open profile'}`,i:'car',a:'vehicleView',id:v.id})),...data.drivers.map(d=>({text:d.name,sub:'Driver',i:'users',a:'driverView',id:d.id})),...data.inspections.map(d=>({text:d.reference,sub:`Inspection · ${d.vehicle_name}`,i:'clipboard',a:'inspectionOpen',id:d.id})),...data.sales.map(d=>({text:d.reference,sub:`Agreement · ${d.vehicle_name}`,i:'document',a:'saleOpen',id:d.id}))]:[];
  const found=(q?[...base,...hits].filter(h=>`${h.text} ${h.sub}`.toLowerCase().includes(q)):base).slice(0,12);results.innerHTML=found.length?found.map(h=>`<button type="button" class="search-hit" data-hit="${esc(h.a)}" data-hit-id="${esc(h.id)}">${glyph(h.i,'purple',16)}<span>${titleCell(h.text,h.sub)}</span></button>`).join(''):'<div class="muted" style="padding:10px">No matching results.</div>';};
  input.addEventListener('input',refresh);input.addEventListener('keydown',e=>{if(e.key==='Enter')$('button',results)?.click();});results.addEventListener('click',async e=>{const hit=e.target.closest('[data-hit]');if(hit){d.close();try{await a[hit.dataset.hit](hit.dataset.hitId);}catch(err){toast(err.message,'bad');}}});refresh();input.focus();
 };
 a.notifications=()=>{const list=(ui.data?.vehicles||[]).filter(v=>v.inspection.unresolved||v.inspection.overdue);dialog('Inspection notifications','Overdue weekly sheets and unresolved findings.',`<div class="modal-body">${list.length?list.map(v=>`<div class="issue-box"><strong>${esc(v.name)}</strong><p class="tiny muted">${[v.inspection.overdue?'This week’s inspection is missing':'',v.inspection.unresolved?`${v.inspection.unresolved} unresolved finding(s)`:''].filter(Boolean).join(' · ')}</p></div>`).join('')+'<div class="buttons" style="margin-top:10px">'+btn('Open inspections','nav',{data:'inspections',iconName:'arrow',style:'primary'})+'</div>':empty('checkCircle','All clear here','There are no outstanding notifications.')}</div>`);};
-a.profile=()=>{const name=ui.data?.actor.display_name||boot.actor?.display_name||'';dialog(name,'Workspace administrator',`<div class="modal-body"><div class="buttons">${btn('Settings','nav',{data:'settings',iconName:'settings'})}${btn('Sign out','logout',{iconName:'logout'})}</div></div>`);};
+a.profile=()=>{const name=ui.data?.actor.display_name||boot.actor?.display_name||'';dialog(name,isAdmin()?'Workspace administrator':'Workspace user',`<div class="modal-body"><div class="buttons">${btn('Settings','nav',{data:'settings',iconName:'settings'})}${btn('Sign out','logout',{iconName:'logout'})}</div></div>`);};
 a.logout=async()=>{await api('logout',{}, {data:{}});window.location.replace(location.pathname);};
 
-function settings(){const s=ui.data.settings;const templates=ui.data.templates.filter(t=>Number(t.id)>0);
+function settings(){
+ if(!isAdmin())return heading('Settings','Manage your app connection and appearance.')+
+  block('App connection','Generate a personal API token to connect VehicleTripLogger.',`<div class="modal-body"><div class="buttons">${btn('Generate API token','tokenAdd',{iconName:'key'})}${btn('Toggle light / dark','theme',{iconName:'moon'})}</div><div id="token-list">${tokens?renderTokens():'Loading token information…'}</div></div>`);
+ const s=ui.data.settings;const templates=ui.data.templates.filter(t=>Number(t.id)>0);
  return heading('Settings','Manage workspace preferences, desktop access, and release checks.',btn('Check for updates','updates',{iconName:'refresh'})+btn('Refresh workspace','refresh',{iconName:'refresh',style:'primary'}))+
  `<div class="panel-grid">${block('Workspace details','Name, locale and appearance.',`<div class="modal-body" style="padding-top:4px">${formGrid(field('site_label','Workspace name',s.site_name,{readOnly:true})+field('locale_label','Currency and distance',`${s.currency} · ${s.unit==='km'?'Kilometers':'Miles'}`,{readOnly:true}))}<p class="tiny muted" style="margin-top:10px">Currency and odometer units are set at setup to keep existing amounts and mileage consistent.</p><div class="buttons" style="margin-top:10px">${btn('Edit workspace','workspaceEdit',{iconName:'edit'})}${btn('Toggle light / dark','theme',{iconName:'moon'})}</div></div>`)}
  ${block('Release updates','Published stable Motorlog2 website releases.',`<div class="modal-body" style="padding-top:4px">${formGrid(field('version_label','Installed version',ui.data.version,{readOnly:true})+field('repo_label','GitHub repository',s.github_repo||'Not configured',{readOnly:true}))}<div class="buttons" style="margin-top:10px">${btn('Configure repository','workspaceEdit',{iconName:'settings'})}${btn('Check for updates','updates',{iconName:'refresh'})}</div></div>`)}</div>
@@ -87,6 +93,55 @@ function settings(){const s=ui.data.settings;const templates=ui.data.templates.f
  <div style="margin-top:17px">${block('Bill-of-sale templates','Add jurisdiction-specific choices and optional witness or notary fields. Review the applicable local requirements.',`<div class="modal-body" style="padding-top:4px"><div class="audit-row">${titleCell('General vehicle bill of sale','Built-in general template · editable terms per agreement')}</div>${templates.map(t=>`<div class="audit-row action-row"><span>${titleCell(t.name,t.jurisdiction)}</span>${btn('Edit','templateEdit',{data:t.id,small:true})}</div>`).join('')}</div>`,btn('Add template','templateAdd',{iconName:'plus',small:true}))}</div>
  <div style="margin-top:17px">${block('Installation and backups','The configuration, database, photos and lock are stored outside the public web root.',`<div class="modal-body" style="padding-top:4px">${ui.data.demo?`<div class="buttons">${link('Download XAMPP source ZIP','/downloads/motorlog-xampp.zip',{iconName:'download',download:true})}${link('Open fresh setup sandbox','/sandbox',{iconName:'database',blank:true})}</div>`:'<p class="muted tiny">See the shipped README for data-preserving backup, migration and lock-recovery instructions.</p>'}</div>`)}</div>`;
 }
+function live(){
+ return heading('Live view','Location and speed from phones sharing an active recording.')+
+  block('Vehicle locations','',`<div class="modal-body" data-live>Loading vehicle locations…</div>`);
+}
+let liveRequest=false;
+async function loadLive(){
+ const panel=$('[data-live]',root);
+ if(!panel||liveRequest)return;
+ liveRequest=true;
+ try{
+  const response=await api('live');
+  if(!panel.isConnected)return;
+  const revision=JSON.stringify(response.locations);
+  if(panel.dataset.revision===revision)return;
+  panel.dataset.revision=revision;
+  panel.innerHTML=response.locations.map(location=>{
+   const v=vehicle(location.vehicle_id);
+   const coords=[Number(location.latitude),Number(location.longitude)];
+   const speed=location.speed==null?'Speed unavailable':`${num(Number(location.speed)*(unit()==='km'?3.6:2.236936),1)} ${unit()==='km'?'km/h':'mph'}`;
+   const map=`https://www.openstreetmap.org/?mlat=${coords[0]}&mlon=${coords[1]}#map=16/${coords.join('/')}`;
+   return `<div class="issue-box"><strong>${esc(v?.name||'Vehicle')}</strong><p>${esc(speed)} · ${esc(coords.map(n=>n.toFixed(5)).join(', '))}</p><p class="muted">Updated ${esc(localTimestamp(location.received_at))}</p><iframe class="live-map" loading="lazy" title="${esc(v?.name||'Vehicle')} current location" src="${esc(url('live-map',{vehicle_id:location.vehicle_id,sample:location.sampled_ms}))}"></iframe>${link('View on map',map,{blank:true,small:true,iconName:'pin'})}</div>`;
+  }).join('')||'No vehicles are sharing a recent location.';
+ }catch(e){if(panel.isConnected){delete panel.dataset.revision;panel.textContent=e.message;}}
+ finally{liveRequest=false;}
+}
+let accountList=[];
+function accounts(){
+ return heading('User accounts','Create and manage administrator and user accounts.',btn('Add user','accountAdd',{iconName:'plus',style:'primary'}))+
+  block('Accounts','',`<div class="modal-body" data-accounts>Loading accounts…</div>`);
+}
+async function loadAccounts(){
+ const panel=$('[data-accounts]',root);
+ if(!panel)return;
+ try{
+  accountList=(await api('accounts')).accounts;
+  panel.innerHTML=accountList.map(row=>`<div class="audit-row action-row">${titleCell(row.display_name,`${row.username} · ${row.role==='admin'?'Admin':'User'} · ${yn(row.enabled)?'Active':'Disabled'}`)}${btn('Edit','accountEdit',{data:row.id,small:true})}</div>`).join('');
+ }catch(e){panel.textContent=e.message;}
+}
+function accountForm(row){
+ const roles=[['user','User'],['admin','Admin']];
+ const fields=(row?'':field('username','Username','',{required:true}))+
+  field('display_name','Display name',row?.display_name,{required:true})+
+  field('role','Role',row?.role||'user',{choices:roles,first:null})+
+  field('password',row?'New password (optional)':'Password','',{type:'password',required:!row,attrs:'autocomplete="new-password" minlength="12" maxlength="72"'})+
+  (row?field('enabled','Account enabled',yn(row.enabled),{type:'check'}):'');
+ return simpleForm({title:row?'Edit account':'Add user',fields:formGrid(fields),entity:'account',action:row?'update':'create',id:row?.id});
+}
+a.accountAdd=()=>accountForm();
+a.accountEdit=id=>{const row=accountList.find(row=>String(row.id)===String(id));if(row)accountForm(row);};
 function renderTokens(){return tokens.length?`<div class="table-wrap"><table><thead><tr><th>Token</th><th>Expires</th><th>Status</th><th>Action</th></tr></thead><tbody>${tokens.map(t=>td(titleCell(t.label,`Created ${shortDate(t.created_at)}`),esc(shortDate(t.expires_at)),chip(t.revoked_at?'Revoked':t.expires_at.slice(0,10)<ui.data.today?'Expired':'Active',t.revoked_at?'neutral':'good'),t.revoked_at?'—':btn('Revoke','tokenRevoke',{data:t.id,small:true}))).join('')}</tbody></table></div>`:'<p class="muted tiny">No desktop tokens. Generate a token to connect the Python app.</p>';}
 async function loadTokens(force=false){if(tokensLoading||(!force&&tokens))return;tokensLoading=true;try{const t=await api('tokens');tokens=t.tokens;const el=$('#token-list');if(el)el.innerHTML=renderTokens();}catch(e){const el=$('#token-list');if(el)el.innerHTML=banner(e.message,'warn');}finally{tokensLoading=false;}}
 a.workspaceEdit=()=>simpleForm({title:'Workspace settings',sub:'Choose a display name and optionally enable release checks.',entity:'settings',action:'update',fields:formGrid(field('site_name','Workspace name',ui.data.settings.site_name,{required:true,wide:true})+field('github_repo','GitHub owner/repository',ui.data.settings.github_repo,{wide:true,placeholder:'owner/repository',help:'Leave blank to disable online update checks. Private repositories require a read-only token on the server.'}))});
@@ -144,6 +199,7 @@ if(boot.mode==='app'){
   const next=day();
   if(next!==currentDay){currentDay=next;void ui.refresh();}
  },1000);
+ window.setInterval(()=>{if(ui.page==='live'&&!document.hidden)void loadLive();},5000);
  window.addEventListener('hashchange',()=>{const next=readHash();if(next!==ui.page)showPage(next);});
  window.addEventListener('online',()=>{if(offline)void ui.refresh();});
 }else{if(boot.mode==='login')login();else if(boot.mode==='setup')onboarding();else blocked();root.setAttribute('aria-busy','false');}

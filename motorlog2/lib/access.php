@@ -1,0 +1,71 @@
+<?php
+declare(strict_types=1);
+
+function is_admin(array $actor): bool { return ($actor['role'] ?? '')==='admin'; }
+
+function require_admin(array $actor): void {
+    if (!is_admin($actor)) fail('This action requires an administrator.',403,'forbidden');
+}
+
+function write_account(PDO $db, array $actor, string $action, array $data): array {
+    require_admin($actor);
+    if (!in_array($action,['create','update'],true)) fail('Unknown account action.',400);
+    $role=choice_field($data['role'] ?? '',['admin','user'],'Role');
+    $name=text_field($data['display_name'] ?? '', 'Display name',120,true);
+    $password=$data['password'] ?? '';
+    if (!is_string($password) || (($action==='create' || $password!=='') &&
+        (strlen($password)<12 || strlen($password)>72 || str_contains($password,"\0")))) {
+        fail('Enter a password between 12 and 72 bytes.');
+    }
+    $fields=['display_name'=>$name,'role'=>$role];
+    if ($password!=='') $fields['password_hash']=password_hash($password,PASSWORD_DEFAULT);
+    if ($action==='create') {
+        $username=strtolower(text_field($data['username'] ?? '', 'Username',100,true));
+        if (!preg_match('/^[a-z0-9][a-z0-9._-]*$/D',$username)) fail('Use letters, numbers, periods, underscores or hyphens for the username.');
+        if (val($db,'SELECT id FROM users WHERE username=?',[$username])) fail('This username is already in use.',409);
+        $id=insert_row($db,'users',[...$fields,'username'=>$username,'enabled'=>1,'created_at'=>now_iso()]);
+    } else {
+        $id=id_field($data['id'] ?? null,'Account');
+        $old=require_row($db,'users',$id,'Account');
+        $fields['enabled']=bool_field($data['enabled'] ?? $old['enabled']) ? 1 : 0;
+        if ($id===(int)$actor['id'] && ($role!=='admin' || !$fields['enabled'])) fail('You cannot disable your own account or remove your own administrator role.');
+        update_row($db,'users',$id,$fields);
+        if (!$fields['enabled'] || $password!=='') statement($db,'UPDATE api_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL',[now_iso(),$id]);
+    }
+    return ['id'=>$id,'message'=>'Account saved.'];
+}
+
+function live_vehicles(PDO $db, ?int $vehicle = null): array {
+    $cutoff=(int)(microtime(true)*1000)-45_000;
+    $sql='SELECT vehicle_id,latitude,longitude,speed,sampled_ms,received_at FROM vehicle_live WHERE sampled_ms>=?';
+    return $vehicle===null ? rows($db,$sql.' ORDER BY vehicle_id',[$cutoff]) : rows($db,$sql.' AND vehicle_id=?',[$cutoff,$vehicle]);
+}
+
+function save_live_vehicle(PDO $db, array $actor, array $data): array {
+    $id=vehicle_link($db,$data['vehicle_id'] ?? null);
+    $sample=integer_field($data['sampled_ms'] ?? null,'Location sample time',1,253402300799999);
+    $now=(int)(microtime(true)*1000);
+    if ($sample<$now-45_000 || $sample>$now+15_000) fail('The GPS sample is too old or the phone clock is out of sync.');
+    $latitude=live_number($data['latitude'] ?? null,-90,90,'Latitude');
+    $longitude=live_number($data['longitude'] ?? null,-180,180,'Longitude');
+    $speed=isset($data['speed']) ? live_number($data['speed'],0,200,'Speed') : null;
+    $db->beginTransaction();
+    try {
+        $db->exec('UPDATE app_settings SET id=id WHERE id=1');
+        $active=require_row($db,'users',(int)$actor['id'],'Account');
+        if (!(int)$active['enabled']) fail('This account is disabled.',403,'forbidden');
+        $old=one($db,'SELECT sampled_ms FROM vehicle_live WHERE vehicle_id=?',[$id]);
+        if (!$old || (int)$old['sampled_ms']<$sample) {
+            $fields=['user_id'=>(int)$actor['id'],'latitude'=>$latitude,'longitude'=>$longitude,'speed'=>$speed,'sampled_ms'=>$sample,'received_at'=>now_iso()];
+            if ($old) statement($db,'DELETE FROM vehicle_live WHERE vehicle_id=?',[$id]);
+            insert_row($db,'vehicle_live',['vehicle_id'=>$id,...$fields]);
+        }
+        $db->commit();
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+    return ['message'=>'Location updated.'];
+}
+
+function live_number(mixed $value, float $minimum, float $maximum, string $label): float {
+    if ((!is_int($value) && !is_float($value)) || !is_finite((float)$value) || $value<$minimum || $value>$maximum) fail("$label is out of range.");
+    return (float)$value;
+}

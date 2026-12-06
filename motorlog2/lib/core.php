@@ -311,13 +311,13 @@ function browser_user(PDO $db): ?array {
     }
     $id = (int)($_SESSION['user_id'] ?? 0);
     if (!$id || time() - (int)($_SESSION['signed_at'] ?? 0) > 86400) return null;
-    return one($db, 'SELECT id, username, display_name FROM users WHERE id=?', [$id]);
+    return one($db, 'SELECT id, username, display_name, role FROM users WHERE id=? AND enabled=1', [$id]);
 }
 function request_actor(PDO $db, bool $write = false): array {
     $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     if ($authorization !== '') {
         if (!preg_match('/^Bearer (ml_[0-9a-f]{64})$/iD', $authorization, $m)) fail('Enter a valid Motorlog API token.', 401, 'invalid_token');
-        $user = one($db, 'SELECT u.id,u.username,u.display_name FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.expires_at>? AND t.revoked_at IS NULL', [hash('sha256', $m[1]), now_iso()]);
+        $user = one($db, 'SELECT u.id,u.username,u.display_name,u.role FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE u.enabled=1 AND t.token_hash=? AND t.expires_at>? AND t.revoked_at IS NULL', [hash('sha256', $m[1]), now_iso()]);
         if (!$user) fail('This API token is invalid, expired, or revoked.', 401, 'invalid_token');
         return $user;
     }
@@ -338,7 +338,7 @@ function sign_in(PDO $db, array $data): array {
         $db->exec('UPDATE app_settings SET id=id WHERE id=1');
         $limit = one($db, 'SELECT * FROM login_limits WHERE subject=?', [$subject]);
         if ($limit && (int)$limit['until_epoch'] > time() && (int)$limit['attempts'] >= 10) fail('Too many sign-in attempts. Wait a few minutes and try again.', 429, 'login_limit');
-        $user = one($db, 'SELECT * FROM users WHERE username=?', [$username]);
+        $user = one($db, 'SELECT * FROM users WHERE username=? AND enabled=1', [$username]);
         $valid = password_verify($password, $user['password_hash'] ?? '$2y$10$5b1QWkrPmLMQnEoONrdLyOdNHkqjkIv.tM6t7DP08P1GjZZATwSxm') && $user;
         if ($valid) {
             statement($db, 'DELETE FROM login_limits WHERE subject=?', [$subject]);

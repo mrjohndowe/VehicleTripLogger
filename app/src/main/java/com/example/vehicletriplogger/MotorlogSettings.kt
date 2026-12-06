@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -55,6 +57,7 @@ fun MotorlogSettings(
 ) {
     var address by remember { mutableStateOf(store.motorlogAddress) }
     var token by remember { mutableStateOf(store.motorlogToken()) }
+    var showLive by remember { mutableStateOf(false) }
     var workspace by remember { mutableStateOf<JSONObject?>(null) }
     var selectedVehicles by remember { mutableStateOf(emptySet<Int>()) }
     var unassignedVehicleId by remember { mutableStateOf<Int?>(null) }
@@ -150,6 +153,7 @@ fun MotorlogSettings(
                 val drivers = connected.getJSONArray("drivers")
                 val directory = MotorlogDirectory(
                     site = motorlogSite(address),
+                    role = connected.optJSONObject("actor")?.optString("role"),
                     drivers = (0 until drivers.length()).map(drivers::getJSONObject)
                         .filter { it.optInt("active") == 1 }
                         .map { MotorlogChoice(it.getInt("id"), it.getString("name")) },
@@ -183,10 +187,21 @@ fun MotorlogSettings(
         }
 
         val connected = workspace
-        if (connected != null && pendingRecords.isEmpty()) {
+        if (connected?.optBoolean("live_tracking") == true) {
+            HorizontalDivider()
+            Text("Live view", style = MaterialTheme.typography.titleLarge)
+            OutlinedButton(onClick = { showLive = !showLive }) {
+                Text(if (showLive) "Hide live locations" else "Show live locations")
+            }
+            if (showLive) LiveLocations(address, token.trim(), connected)
+        }
+        val mayUploadFuel = connected?.optJSONObject("actor")?.optString("role", "admin") != "user"
+        val uploadableRecords = if (mayUploadFuel) pendingRecords else pendingRecords.filter { it.fuel == null }
+        if (!mayUploadFuel) Text("Connected as a User. This account can upload trips and inspections.")
+        if (connected != null && uploadableRecords.isEmpty()) {
             Text("No logs waiting to upload.")
         }
-        if (connected != null && pendingRecords.isNotEmpty()) {
+        if (connected != null && uploadableRecords.isNotEmpty()) {
             val vehicles = connected.getJSONArray("vehicles")
             val choices = (0 until vehicles.length()).map(vehicles::getJSONObject)
             val byId = choices.associateBy { it.getInt("id") }
@@ -205,7 +220,7 @@ fun MotorlogSettings(
                     ).any { it.equals(name, ignoreCase = true) }
                 }?.getInt("id")
             }
-            val assignments = pendingRecords.associateWith(::assignedVehicle)
+            val assignments = uploadableRecords.associateWith(::assignedVehicle)
             val unassignedCount = assignments.values.count { it == null }
             val selectedChoices = choices.filter { it.getInt("id") in selectedVehicles }
             Text("Select vehicles to upload their pending logs.")
@@ -231,7 +246,7 @@ fun MotorlogSettings(
                     }
                 }
             }
-            val batch = pendingRecords
+            val batch = uploadableRecords
                 .sortedWith(compareBy<MotorlogRecord> { it.date.take(10) }
                     .thenBy { it.odometer }.thenBy { it.date }.thenBy { it.id })
                 .mapNotNull { log ->
@@ -309,6 +324,43 @@ internal fun <T> MotorlogPicker(
                     onSelect(option)
                 })
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveLocations(address: String, token: String, workspace: JSONObject) {
+    val browser = LocalUriHandler.current
+    var locations by remember(address, token) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var status by remember(address, token) { mutableStateOf("Loading live locations...") }
+    val vehicles = workspace.getJSONArray("vehicles")
+    LaunchedEffect(address, token) {
+        val client = MotorlogClient(address, token)
+        while (true) {
+            try {
+                val result = withContext(Dispatchers.IO) { client.liveLocations() }
+                locations = (0 until result.length()).map(result::getJSONObject)
+                status = if (locations.isEmpty()) "No vehicles are sharing a recent location." else ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                locations = emptyList()
+                status = failure.message ?: "Could not load live locations."
+            }
+            delay(5_000)
+        }
+    }
+    if (status.isNotEmpty()) Text(status)
+    for (location in locations) {
+        val vehicle = (0 until vehicles.length()).map(vehicles::getJSONObject)
+            .firstOrNull { it.optInt("id") == location.optInt("vehicle_id") }
+        val lat = location.getDouble("latitude")
+        val lon = location.getDouble("longitude")
+        val speed = location.optDouble("speed").takeIf { it.isFinite() }
+        Text(vehicle?.let(::motorlogVehicleName) ?: "Vehicle", style = MaterialTheme.typography.titleMedium)
+        Text(speed?.let(::formatTripSpeed) ?: "Speed unavailable")
+        TextButton(onClick = { browser.openUri("https://www.openstreetmap.org/?mlat=$lat&mlon=$lon#map=16/$lat/$lon") }) {
+            Text("View on map")
         }
     }
 }

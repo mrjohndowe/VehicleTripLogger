@@ -2,6 +2,7 @@ import {icon} from './icons.js';
 export {icon};
 export const boot=JSON.parse(document.getElementById('boot').textContent);
 export const ui={data:null,page:'dashboard',filters:{},render:null,refresh:null,actions:{}};
+export const isAdmin=()=>(ui.data?.actor||boot.actor)?.role==='admin';
 export const $=(selector,scope=document)=>scope.querySelector(selector);
 export const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const num=(v,max=3)=>v===null||v===undefined||v===''?'—':new Intl.NumberFormat('en-US',{maximumFractionDigits:max}).format(Number(v));

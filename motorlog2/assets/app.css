@@ -35,3 +35,5 @@
 :root[data-theme='dark'] .gate-art{background-image:linear-gradient(180deg,#080808b0,#24070da0 45%,#050505),url('garage-hero.jpg')}
 :root[data-theme='dark'] .modal::backdrop,
 :root[data-theme='dark'] .mobile-backdrop.open{background:#000b}
+
+.live-map{display:block;width:100%;height:295px;border:1px solid var(--line);border-radius:8px;margin:10px 0 6px}

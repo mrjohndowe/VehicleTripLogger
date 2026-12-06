@@ -20,13 +20,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -38,6 +46,7 @@ data class TripPoint(val lat: Double, val lon: Double, val time: Long) {
 
 internal object TripRouteDraft {
     private const val key = "points"
+    var liveStatus by mutableStateOf<String?>(null)
     var points by mutableStateOf(emptyList<TripPoint>())
         private set
     var recording by mutableStateOf(false)
@@ -99,6 +108,12 @@ internal object TripRouteDraft {
 }
 
 class TripLocationService : Service(), LocationListener {
+    private val sharingScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var liveClient: MotorlogClient? = null
+    private var liveVehicleId = 0
+    private var lastShare = -10_000L
+    private var liveRequest: Job? = null
+
     private val manager get() = getSystemService(LocationManager::class.java)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -110,6 +125,12 @@ class TripLocationService : Service(), LocationListener {
         }
         if (TripRouteDraft.recording) return START_NOT_STICKY
         TripRouteDraft.load(this)
+        liveVehicleId = intent?.getIntExtra("live_vehicle_id", 0) ?: 0
+        if (liveVehicleId > 0) {
+            val store = Store(this)
+            liveClient = runCatching { MotorlogClient(store.motorlogAddress, store.motorlogToken()) }.getOrNull()
+            TripRouteDraft.liveStatus = if (liveClient == null) "Live location unavailable. Check your Motorlog connection." else "Waiting for GPS to share location."
+        }
         if (TripRouteDraft.points.size >= 5000) {
             TripRouteDraft.error = "Route is full. Save the trip before starting another recording."
             stopSelf()
@@ -150,6 +171,25 @@ class TripLocationService : Service(), LocationListener {
     override fun onLocationChanged(location: Location) {
         if (!TripRouteDraft.recording) return
         TripRouteDraft.observeSpeed(this, location)
+        val client = liveClient
+        val now = SystemClock.elapsedRealtime()
+        if (client != null && now - lastShare >= 10_000L && liveRequest?.isActive != true) {
+            lastShare = now
+            val point = TripPoint(location.latitude, location.longitude, location.time)
+            val speed = location.speed.toDouble().takeIf {
+                location.hasSpeed() && (!location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 3f) && it in 0.0..200.0
+            }
+            liveRequest = sharingScope.launch {
+                try {
+                    runInterruptible(Dispatchers.IO) { client.shareLocation(liveVehicleId, point, speed) }
+                    TripRouteDraft.liveStatus = speed?.let { "Sharing live · ${formatTripSpeed(it)}" } ?: "Sharing live · Speed unavailable"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    TripRouteDraft.liveStatus = "Live location could not be sent. Retrying while recording."
+                }
+            }
+        }
         val last = TripRouteDraft.points.lastOrNull()
         if (last != null && location.time - last.time < 14_000L) return
         TripRouteDraft.add(this, TripPoint(location.latitude, location.longitude, location.time))
@@ -170,6 +210,8 @@ class TripLocationService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        sharingScope.cancel()
+        TripRouteDraft.liveStatus = null
         manager.removeUpdates(this)
         if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
         super.onDestroy()
@@ -180,12 +222,13 @@ private fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 @Composable
-internal fun TripRecordingControls() {
+internal fun TripRecordingControls(vehicleId: Int?) {
     val context = LocalContext.current
     val service = Intent(context, TripLocationService::class.java)
+    var shareLive by remember(vehicleId) { mutableStateOf(false) }
     fun start() {
         try {
-            ContextCompat.startForegroundService(context, service)
+            ContextCompat.startForegroundService(context, service.putExtra("live_vehicle_id", if (shareLive) vehicleId ?: 0 else 0))
         } catch (_: RuntimeException) {
             TripRouteDraft.error = "Could not start recording. Open the trip screen and try again."
         }
@@ -214,6 +257,12 @@ internal fun TripRecordingControls() {
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Cancel") } }
         )
     }
+    if (!TripRouteDraft.recording && vehicleId != null) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = shareLive, onCheckedChange = { shareLive = it })
+            Text("Share live location with Motorlog users")
+        }
+    }
     Row {
         Button(onClick = {
             if (TripRouteDraft.recording) context.stopService(service)
@@ -238,6 +287,7 @@ internal fun TripRecordingControls() {
         Text("Duration: ${formatTripDuration(displayDuration)}")
     }
     TripRouteDraft.maxSpeedMps?.let { Text("Max speed: ${formatTripSpeed(it)}") }
+    TripRouteDraft.liveStatus?.let { Text(it) }
     TripRouteDraft.error?.let { Text(it) }
 }
 

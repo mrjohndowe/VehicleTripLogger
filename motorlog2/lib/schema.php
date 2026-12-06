@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 function tables(PDO $db): array {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -10,7 +10,7 @@ function tables(PDO $db): array {
 }
 
 function sql_columns(PDO $db, string $table): array {
-    if (!in_array($table, ['trips', 'expenses'], true)) throw new LogicException('Migration table not allowed');
+    if (!in_array($table, ['trips', 'expenses', 'users'], true)) throw new LogicException('Migration table not allowed');
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name')
         : array_column($db->query("SHOW COLUMNS FROM `$table`")->fetchAll(), 'Field');
@@ -67,6 +67,12 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
                 $create('photos', "id $id, owner_kind VARCHAR(15) NOT NULL, owner_id INTEGER NOT NULL, item_key VARCHAR(40) NOT NULL, storage_name VARCHAR(100) NOT NULL, mime VARCHAR(30) NOT NULL, caption VARCHAR(220) NOT NULL, view_label VARCHAR(30) NOT NULL, created_at VARCHAR(30) NOT NULL");
                 $create('sale_templates', "id $id, name VARCHAR(150) NOT NULL, jurisdiction VARCHAR(150) NOT NULL, terms TEXT NOT NULL, witness INTEGER NOT NULL, notary INTEGER NOT NULL, created_at VARCHAR(30) NOT NULL");
             }
+            if ($v === 4) {
+                if (!in_array('role',sql_columns($db,'users'),true)) $db->exec("ALTER TABLE users ADD COLUMN role VARCHAR(10) NOT NULL DEFAULT 'admin'");
+                if (!in_array('enabled',sql_columns($db,'users'),true)) $db->exec('ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
+                $create('trip_routes', 'trip_id INTEGER PRIMARY KEY, points MEDIUMTEXT NOT NULL, FOREIGN KEY (trip_id) REFERENCES trips(id)');
+                $create('vehicle_live', 'vehicle_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, latitude DOUBLE NOT NULL, longitude DOUBLE NOT NULL, speed DOUBLE NULL, sampled_ms BIGINT NOT NULL, received_at VARCHAR(30) NOT NULL, FOREIGN KEY (vehicle_id) REFERENCES vehicles(id), FOREIGN KEY (user_id) REFERENCES users(id)');
+            }
             $stmt = $db->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
             $stmt->execute([$v, gmdate('Y-m-d\TH:i:s\Z')]);
             if ($sqlite) $db->commit();
@@ -78,5 +84,5 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
 }
 
 function known_install_tables(): array {
-    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates'];
+    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live'];
 }

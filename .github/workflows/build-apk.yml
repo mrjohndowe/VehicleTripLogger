@@ -49,7 +49,7 @@ jobs:
         run: |
           version_code=$((GITHUB_RUN_NUMBER + 1))
           echo "VERSION_CODE=$version_code" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=1.0.$version_code" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=1.1.$version_code" >> "$GITHUB_ENV"
 
       - name: Build release APK
         run: >-

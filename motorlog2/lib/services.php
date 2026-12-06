@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__.'/access.php';
+
 function catalog_snapshot(): array {
     static $data;
     if (isset($data)) return $data;
@@ -135,7 +137,7 @@ function token_list(PDO $db, array $actor): array {
     return rows($db,'SELECT id,label,created_at,expires_at,revoked_at FROM api_tokens WHERE user_id=? ORDER BY id DESC',[(int)$actor['id']]);
 }
 function write_token(PDO $db, array $actor, string $action, array $d): array {
-    // Tokens cannot mint other tokens. Only the authenticated browser admin can manage them.
+    // Tokens cannot mint other tokens. Each user manages tokens for their own browser account.
     if (!empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) fail('Manage desktop tokens in the authenticated website Settings.',403,'forbidden');
     $user=(int)$actor['id'];
     if ($action==='revoke') {
@@ -157,8 +159,16 @@ function write_settings(PDO $db, string $action, array $d): array {
     return ['message'=>'Workspace settings saved.'];
 }
 function workspace_state(PDO $db, array $actor): array {
-    return [...fleet_state($db), 'trip_routes'=>true,'trip_metrics'=>true, 'version'=>installed_version(),'actor'=>$actor,'today'=>today_iso(),'week_start'=>monday(today_iso()),
-      'inspections'=>document_list($db,'inspection'),'sales'=>document_list($db,'sale'),'templates'=>template_list($db),'demo'=>preview_mode(),
+    $fleet=fleet_state($db);
+    $admin=is_admin($actor);
+    if (!$admin) {
+        foreach (['expenses','invoices','mechanics'] as $key) $fleet[$key]=[];
+        unset($fleet['totals']['debt'],$fleet['totals']['expenses']);
+        foreach ($fleet['drivers'] as &$driver) $driver=array_intersect_key($driver,array_flip(['id','name','active']));
+        unset($driver);
+    }
+    return [...$fleet, 'live_tracking'=>true,'trip_routes'=>true,'trip_metrics'=>true, 'version'=>installed_version(),'actor'=>$actor,'today'=>today_iso(),'week_start'=>monday(today_iso()),
+      'inspections'=>document_list($db,'inspection'),'sales'=>$admin?document_list($db,'sale'):[],'templates'=>$admin?template_list($db):[],'demo'=>preview_mode(),
       'options'=>['categories'=>EXPENSE_CATEGORIES,'record_kinds'=>RECORD_KINDS,'views'=>VIEW_TYPES,'checklist'=>MOBILE_CHECKLIST,'legacy_checklist'=>CHECKLIST,'results'=>RESULTS,'issue_states'=>ISSUE_STATES,
           'currencies'=>CURRENCIES,'disclosures'=>DISCLOSURES,'titles'=>TITLE_STATES,'warranties'=>WARRANTY_STATES,'payment_states'=>PAYMENT_STATES]];
 }
@@ -167,8 +177,22 @@ function save_resource(PDO $db, array $actor, array $payload): array {
     $action=text_field($payload['action'] ?? '', 'Action',30,true);
     $d=$payload['data'] ?? [];
     if (!is_array($d)) fail('Data must be an object.',400);
+    $account=require_row($db,'users',(int)$actor['id'],'Account');
+    if (!(int)$account['enabled']) fail('This account is disabled.',403,'forbidden');
+    $actor['role']=$account['role'];
+    if (!is_admin($actor)) {
+        $allowed=match ($entity) {
+            'trip'=>$action==='create',
+            'inspection'=>in_array($action,['draft','submit','revise'],true),
+            'issue'=>$action==='update',
+            'photo'=>$action==='upload' && ($d['owner_kind'] ?? '')==='inspection',
+            'token'=>in_array($action,['create','revoke'],true),
+            default=>false,
+        };
+        if (!$allowed) require_admin($actor);
+    }
     return match ($entity) {
-        'vehicle'=>write_vehicle($db,$action,$d),'trip'=>write_trip($db,$action,$d),'expense'=>write_expense($db,$action,$d),
+        'account'=>write_account($db,$actor,$action,$d),'vehicle'=>write_vehicle($db,$action,$d),'trip'=>write_trip($db,$action,$d),'expense'=>write_expense($db,$action,$d),
         'driver'=>write_driver($db,$action,$d),'mechanic'=>write_mechanic($db,$action,$d),'invoice'=>write_invoice($db,$action,$d),
         'inspection','sale'=>write_document($db,$actor,$entity,$action,$d),
         'issue'=>$action==='update' ? write_issue($db,$actor,$d) : fail('Unknown issue action.',400),

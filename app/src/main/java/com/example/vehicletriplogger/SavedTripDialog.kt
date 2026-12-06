@@ -29,7 +29,8 @@ internal fun SavedTripDialog(
     onDismiss: () -> Unit,
     onSave: (Trip) -> Unit
 ) {
-    var editing by rememberSaveable(trip.id) { mutableStateOf(false) }
+    var wantsEdit by rememberSaveable(trip.id) { mutableStateOf(false) }
+    val editing = wantsEdit && !directory.isRestricted
     var date by rememberSaveable(trip.id) { mutableStateOf(trip.date) }
     var driver by rememberSaveable(trip.id) { mutableStateOf(trip.driver) }
     var driverId by rememberSaveable(trip.id) { mutableStateOf(trip.motorlogDriverId) }
@@ -115,8 +116,8 @@ internal fun SavedTripDialog(
                         vehicleName = vehicleName
                     ))
                 }) { Text("Save changes") }
-            } else {
-                TextButton(onClick = { editing = true }) { Text("Edit trip") }
+            } else if (!directory.isRestricted) {
+                TextButton(onClick = { wantsEdit = true }) { Text("Edit trip") }
             }
         },
         dismissButton = {

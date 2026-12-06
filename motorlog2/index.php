@@ -6,6 +6,7 @@ require_once __DIR__.'/lib/fleet.php';
 require_once __DIR__.'/lib/trip_routes.php';
 require_once __DIR__.'/lib/documents.php';
 require_once __DIR__.'/lib/services.php';
+require_once __DIR__.'/lib/access.php';
 require_once __DIR__.'/lib/printing.php';
 require_once __DIR__.'/lib/view.php';
 ini_set('display_errors','0');
@@ -74,6 +75,10 @@ try {
         check_csrf(); $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'demo_signed_out'=>true]; session_regenerate_id(true);
         send_json(['ok'=>true]);
     }
+    if ($method==='POST' && $route==='live') {
+        $actor=request_actor($db,true); [$data]=payload();
+        send_json(['ok'=>true,...save_live_vehicle($db,$actor,$data)]);
+    }
     if ($method==='POST' && $route==='save') {
         $actor=request_actor($db,true); [$d,$raw]=payload();
         $result=mutate($db,$actor,(string)($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ''),$raw,static fn()=>save_resource($db,$actor,$d));
@@ -82,23 +87,40 @@ try {
     if (!in_array($method,['GET','HEAD'],true)) fail('This method is not available.',405,'method');
     $actor=request_actor($db);
     switch ($route) {
+        case 'accounts':
+            require_admin($actor);
+            send_json(['ok'=>true,'accounts'=>rows($db,'SELECT id,username,display_name,role,enabled FROM users ORDER BY display_name,id')]);
+        case 'live': send_json(['ok'=>true,'locations'=>live_vehicles($db)]);
+        case 'live-map':
+            $point=live_vehicles($db,id_field($_GET['vehicle_id'] ?? null,'Vehicle'))[0] ?? null;
+            header('Content-Type: text/html; charset=utf-8');
+            header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'unsafe-inline'; frame-ancestors 'self'");
+            echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><style>body{margin:0;font:14px system-ui;color-scheme:light dark}figure{margin:0}svg{display:block;width:100%;height:260px}figcaption{padding:.3rem}</style><body>';
+            if ($point) { echo '<figure>'; trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true); echo '</figure>'; }
+            else echo '<p>No recent location.</p>';
+            echo '</body></html>'; exit;
         case 'state': send_json(['ok'=>true,...workspace_state($db,$actor)]);
         case 'catalog': send_json(['ok'=>true,...catalog_endpoint($_GET)]);
         case 'tokens':
             if (!empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) fail('Manage desktop tokens in website Settings.',403,'forbidden');
             send_json(['ok'=>true,'tokens'=>token_list($db,$actor)]);
         case 'updates': send_json(['ok'=>true,...updates_check($db,($_GET['manual'] ?? '')==='1')]);
-        case 'document': send_json(['ok'=>true,'document'=>document_pack($db,document_row($db,id_field($_GET['id'] ?? null,'Document')))]);
+        case 'document':
+            $record=document_row($db,id_field($_GET['id'] ?? null,'Document'));
+            if ($record['doc_type']!=='inspection') require_admin($actor);
+            send_json(['ok'=>true,'document'=>document_pack($db,$record)]);
         case 'trip-view': print_trip_route($db,id_field($_GET['id'] ?? null,'Trip'));
         case 'trip-csv': export_csv($db,'trip',$_GET);
-        case 'expense-csv': export_csv($db,'expense',$_GET);
+        case 'expense-csv': require_admin($actor); export_csv($db,'expense',$_GET);
         case 'image':
             $pic=photo_file($db,id_field($_GET['id'] ?? null,'Photo'));
+            if ($pic['owner_kind']!=='inspection') require_admin($actor);
             header('Content-Type: '.$pic['mime']); header('Content-Length: '.filesize($pic['path']));
             header('Content-Disposition: inline; filename="motorlog-image.'.($pic['mime']==='image/png' ? 'png':'jpg').'"');
             readfile($pic['path']); exit;
         case 'print': case 'pdf':
             $type=choice_field($_GET['type'] ?? '',['inspection','sale'],'document type');
+            if ($type==='sale') require_admin($actor);
             $id=id_field($_GET['id'] ?? '', 'Document',false);
             $d=$id ? document_pack($db,document_row($db,$id,$type)) : [];
             if ($route==='print') print_html($type,$d);

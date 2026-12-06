@@ -43,7 +43,7 @@ function trip_route_storage(PDO $db, int $id, array $points): void {
     if ($points) insert_row($db, 'trip_routes', ['trip_id'=>$id, 'points'=>json_text($points)]);
 }
 
-function trip_route_map(array $points): void {
+function trip_route_map(array $points, bool $live = false): void {
     $projected = [];
     $previous = null;
     foreach ($points as $point) {
@@ -64,19 +64,19 @@ function trip_route_map(array $points): void {
     $line=implode(' ',array_map(static fn($p)=>implode(',',$p),$coords));
     [$sx,$sy]=$coords[0]; [$ex,$ey]=$coords[count($coords)-1];
     ?>
-    <svg viewBox="0 0 <?=$width?> <?=$height?>" role="img" aria-label="Recorded GPS trip route">
+    <svg viewBox="0 0 <?=$width?> <?=$height?>" role="img" aria-label="<?=$live?'Current GPS location':'Recorded GPS trip route'?>">
       <rect width="100%" height="100%" fill="#e5eaf0"/>
       <?php for ($y=max(0,(int)floor($top/256)); $y<min($tiles,ceil(($top+$height)/256)); $y++):
           for ($x=(int)floor($left/256); $x<ceil(($left+$width)/256); $x++):
               $tileX=(($x%$tiles)+$tiles)%$tiles; ?>
       <image x="<?=$x*256-$left?>" y="<?=$y*256-$top?>" width="256" height="256" href="https://tile.openstreetmap.org/<?=$zoom?>/<?=$tileX?>/<?=$y?>.png"/>
       <?php endfor; endfor; ?>
-      <polyline points="<?=esc($line)?>" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+      <?php if (!$live): ?><polyline points="<?=esc($line)?>" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
       <polyline points="<?=esc($line)?>" fill="none" stroke="#1855c8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="<?=$sx?>" cy="<?=$sy?>" r="6" fill="#18764a" stroke="#fff" stroke-width="2"/>
-      <circle cx="<?=$ex?>" cy="<?=$ey?>" r="4" fill="#b82c38" stroke="#fff" stroke-width="1.5"/>
+      <?php endif; ?><circle cx="<?=$ex?>" cy="<?=$ey?>" r="<?=$live?8:4?>" fill="#b82c38" stroke="#fff" stroke-width="1.5"/>
     </svg>
-    <figcaption><?=count($points)?> GPS samples. Green marks the start and red marks the end. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</figcaption>
+    <figcaption><?php if (!$live): ?><?=count($points)?> GPS samples. Green marks the start and red marks the end. <?php endif; ?>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</figcaption>
     <?php
 }
 

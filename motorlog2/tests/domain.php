@@ -62,4 +62,17 @@ ensure(release_candidate(array_replace($release,['draft'=>true]),'judge/example'
 ensure(release_candidate(array_replace($release,['prerelease'=>true]),'judge/example')===null,'Prerelease accepted');
 $release['assets'][0]['browser_download_url']='https://example.org/Motorlog2-XAMPP-v1.10.0.zip';
 ensure(release_candidate($release,'judge/example')===null,'External asset accepted');
+$admin=['id'=>1,'role'=>val($db,'SELECT role FROM users WHERE id=1')];
+ensure(is_admin($admin),'Migration removed the original administrator role');
+$limited=['id'=>write_account($db,$admin,'create',['username'=>'limited','display_name'=>'Limited User','password'=>'test only password','role'=>'user'])['id']];
+$trip=save_resource($db,$limited,['entity'=>'trip','action'=>'create','data'=>['vehicle_id'=>$v,'trip_date'=>'2024-03-02','start_odometer'=>130,'end_odometer'=>131,'purpose'=>'Role test']]);
+$draft=save_resource($db,$limited,['entity'=>'inspection','action'=>'draft','data'=>['vehicle_id'=>$v]]);
+yes_fault(fn()=>save_resource($db,$limited,['entity'=>'trip','action'=>'delete','data'=>['id'=>$trip['id']]]));
+yes_fault(fn()=>save_resource($db,$limited,['entity'=>'inspection','action'=>'delete','data'=>['id'=>$draft['id'],'revision'=>1]]));
+$sample=(int)(microtime(true)*1000);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'speed'=>10,'sampled_ms'=>$sample]);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-104.6,'speed'=>11,'sampled_ms'=>$sample-1]);
+ensure((float)live_vehicles($db,$v)[0]['speed']===10.0,'Out-of-order sample replaced current speed');
+statement($db,'UPDATE vehicle_live SET sampled_ms=?',[$sample-46_000]);
+ensure(live_vehicles($db)===[],'Expired sample is still visible');
 echo "PASS: additive legacy migration, fixed-point money, missing and partial fuel, US MPG km conversion, calendar and release policy\n";

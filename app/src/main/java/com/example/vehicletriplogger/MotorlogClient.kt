@@ -30,6 +30,14 @@ internal class MotorlogClient(address: String, private val token: String) {
 
     fun workspace(): JSONObject = request("state")
 
+    fun liveLocations(): JSONArray = request("live").getJSONArray("locations")
+
+    fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?) {
+        val data = JSONObject().put("vehicle_id", vehicleId).put("latitude", point.lat)
+            .put("longitude", point.lon).put("sampled_ms", point.time).put("speed", speed ?: JSONObject.NULL)
+        request("live", data.toString())
+    }
+
     fun sendTrip(trip: Trip, vehicle: JSONObject, workspace: JSONObject) {
         val driverId = workspace.optJSONArray("drivers")?.let { drivers ->
             (0 until drivers.length()).map(drivers::getJSONObject).singleOrNull {
@@ -187,7 +195,7 @@ internal class MotorlogClient(address: String, private val token: String) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.setRequestProperty("Idempotency-Key", key)
+                if (key != null) connection.setRequestProperty("Idempotency-Key", key)
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode

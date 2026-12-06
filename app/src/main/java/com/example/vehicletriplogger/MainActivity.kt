@@ -495,11 +495,14 @@ fun VehicleTripLoggerApp() {
                         sentLogs = sentLogs,
                         skippedLogs = skippedLogs,
                         onDelete = { id ->
-                            markSent(id, false)
-                            trips = trips.filterNot { it.id == id }
-                            store.saveTrips(trips)
+                            if (!directory.isRestricted) {
+                                markSent(id, false)
+                                trips = trips.filterNot { it.id == id }
+                                store.saveTrips(trips)
+                            }
                         },
                         onSave = { trip ->
+                            if (directory.isRestricted && trips.any { it.id == trip.id }) return@TripScreen
                             if (trips.firstOrNull { it.id == trip.id } != trip) markSent(trip.id, false)
                             trips = if (trips.any { it.id == trip.id }) {
                                 trips.map { if (it.id == trip.id) trip else it }
@@ -663,7 +666,7 @@ fun TripScreen(
                     )
                 }
 
-                TripRecordingControls()
+                TripRecordingControls(selectedVehicle?.id)
                 TextButton(onClick = { scope.launch { listState.animateScrollToItem(1) } }) {
                     Text("View previous trips")
                 }
@@ -826,7 +829,7 @@ fun TripScreen(
                     if (trip.vehicleName.isNotBlank()) Text(trip.vehicleName)
                     Row {
                         TextButton(onClick = { openTripId = trip.id }) { Text("View or edit") }
-                        TextButton(onClick = { deletingTrip = trip.id }) { Text("Delete trip") }
+                        if (!directory.isRestricted) TextButton(onClick = { deletingTrip = trip.id }) { Text("Delete trip") }
                     }
 
                     if (trip.route.isNotBlank()) {
