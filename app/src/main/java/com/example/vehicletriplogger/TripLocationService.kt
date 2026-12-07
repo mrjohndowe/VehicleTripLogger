@@ -41,7 +41,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class TripPoint(val lat: Double, val lon: Double, val time: Long) {
+data class TripPoint(val lat: Double, val lon: Double, val time: Long, val stop: Boolean = false) {
     fun label(): String = String.format(Locale.US, "%.5f, %.5f", lat, lon)
 }
 
@@ -57,10 +57,15 @@ internal object TripRouteDraft {
     var elapsedMs by mutableStateOf(0L)
         private set
     private var startedAt: Long? = null
+    private var latestFix: Location? = null
+    var stopFeedback by mutableStateOf<String?>(null)
+        private set
     val durationMs: Long
         get() = elapsedMs + (startedAt?.let { SystemClock.elapsedRealtime() - it } ?: 0)
 
     fun startTiming() {
+        latestFix = null
+        stopFeedback = null
         startedAt = SystemClock.elapsedRealtime()
         recording = true
     }
@@ -70,6 +75,33 @@ internal object TripRouteDraft {
         startedAt = null
         recording = false
         prefs(context).edit().putLong("duration_ms", elapsedMs).apply()
+    }
+
+    fun observeLocation(location: Location) {
+        latestFix = location
+    }
+
+    fun saveStop(context: Context) {
+        if (!recording) return
+        val fix = latestFix
+        val last = points.lastOrNull()
+        val ageMs = fix?.let { SystemClock.elapsedRealtime() - it.elapsedRealtimeNanos / 1_000_000 }
+        if (fix == null || ageMs == null || ageMs !in 0L..10_000L || (last != null && fix.time < last.time)) {
+            stopFeedback = "Waiting for a fresh GPS fix. Try again in a moment."
+            return
+        }
+        if (last?.time == fix.time && last.stop) {
+            stopFeedback = "This GPS fix already has a saved stop."
+            return
+        }
+        if (points.size >= 5000 && last?.time != fix.time) {
+            stopFeedback = "The route is full."
+            return
+        }
+        val stop = TripPoint(fix.latitude, fix.longitude, fix.time, stop = true)
+        points = if (last?.time == fix.time) points.dropLast(1) + stop else points + stop
+        persistPoints(context)
+        stopFeedback = "Stop saved. Recording continues."
     }
 
     fun observeSpeed(context: Context, location: Location) {
@@ -97,11 +129,16 @@ internal object TripRouteDraft {
 
     fun add(context: Context, point: TripPoint) {
         points = points + point
+        persistPoints(context)
+    }
+
+    private fun persistPoints(context: Context) {
         prefs(context).edit().putString(key, Json.encodeToString(points)).putLong("duration_ms", durationMs).apply()
     }
 
     fun clear(context: Context) {
         points = emptyList()
+        stopFeedback = null
         maxSpeedMps = null
         elapsedMs = 0
         prefs(context).edit().remove(key).remove("max_speed_mps").remove("duration_ms").apply()
@@ -171,6 +208,7 @@ class TripLocationService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (!TripRouteDraft.recording) return
+        TripRouteDraft.observeLocation(location)
         TripRouteDraft.observeSpeed(this, location)
         val client = liveClient
         val now = SystemClock.elapsedRealtime()
@@ -198,6 +236,11 @@ class TripLocationService : Service(), LocationListener {
                     TripRouteDraft.liveStatus = "Live location could not be sent. Retrying while recording."
                 }
             }
+        }
+        if (TripRouteDraft.points.size >= 5000) {
+            TripRouteDraft.error = "Route limit reached. Save the trip to keep these points."
+            stopSelf()
+            return
         }
         val last = TripRouteDraft.points.lastOrNull()
         if (last != null && location.time - last.time < 14_000L) return
@@ -286,6 +329,12 @@ internal fun TripRecordingControls(vehicleId: Int?, onViewPreviousTrips: () -> U
             else -> "Start recording"
         })
     }
+    if (TripRouteDraft.recording) {
+        Button(onClick = { TripRouteDraft.saveStop(context) }) { Text("Save stop") }
+        TripRouteDraft.stopFeedback?.let { Text(it) }
+    }
+    val stopCount = TripRouteDraft.points.count { it.stop }
+    if (stopCount > 0) Text("Saved stops: $stopCount")
     TextButton(onClick = onViewPreviousTrips) { Text("View previous trips") }
     if (!TripRouteDraft.recording && (TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0)) {
         TextButton(onClick = { confirmDiscard = true }) { Text("Discard route") }

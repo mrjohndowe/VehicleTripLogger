@@ -31,6 +31,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var status = ""
     @Published var shareLive = false
     @Published var recording = false
+    @Published private(set) var stopFeedback = ""
     @Published var busy = false
     @Published var locations: [VehicleLocation] = []
     @Published var liveStatus = ""
@@ -43,6 +44,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var pendingShare: Task<Void, Never>?
     private var lastShareAttempt: Date?
     private var recordingVehicle: Int?
+    private var latestFix: GPSPoint?
     private var stopping = false
 
     override init() {
@@ -95,12 +97,39 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             return
         }
         recordingVehicle = id
+        latestFix = nil
+        stopFeedback = ""
         lastShared = nil
         lastShareAttempt = nil
         recording = true
         status = "Waiting for GPS…"
         if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
         else { gps.startUpdatingLocation() }
+    }
+
+    func saveStop() {
+        guard recording else { return }
+        guard var point = latestFix,
+              abs(Date().timeIntervalSince1970 - Double(point.time) / 1000) <= 10,
+              draft.points.last.map({ point.time >= $0.time }) ?? true else {
+            stopFeedback = "Waiting for a fresh GPS fix. Try again in a moment."
+            return
+        }
+        point.stop = true
+        if let last = draft.points.last, last.time == point.time {
+            guard last.stop != true else {
+                stopFeedback = "This GPS fix already has a saved stop."
+                return
+            }
+            draft.points[draft.points.count - 1] = point
+        } else {
+            guard draft.points.count < 5_000 else {
+                stopFeedback = "The route is full."
+                return
+            }
+            draft.points.append(point)
+        }
+        stopFeedback = "Stop saved. Recording continues."
     }
 
     func stopRecording() {
@@ -140,9 +169,10 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let point = GPSPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
                              time: Int64(location.timestamp.timeIntervalSince1970 * 1000))
         if let previous = draft.points.last, point.time <= previous.time { return }
+        latestFix = point
         let speed = (0...200).contains(location.speed) ? location.speed : nil
         if let speed { draft.maxSpeed = max(draft.maxSpeed ?? 0, speed) }
-        if draft.points.last.map({ point.time - $0.time >= 14_000 }) ?? true {
+        if draft.points.count < 5_000, draft.points.last.map({ point.time - $0.time >= 14_000 }) ?? true {
             draft.points.append(point)
         }
         if draft.points.count >= 5_000 {
@@ -270,6 +300,12 @@ private struct LoggerScreen: View {
                         if model.recording { model.stopRecording() } else { model.startRecording() }
                     }.disabled(model.busy)
                     Text("\(model.draft.points.count) GPS samples").foregroundStyle(.secondary)
+                    if model.recording {
+                        Button("Save stop") { model.saveStop() }
+                        if !model.stopFeedback.isEmpty { Text(model.stopFeedback) }
+                    }
+                    let stopCount = model.draft.points.filter { $0.stop == true }.count
+                    if stopCount > 0 { Text("Saved stops: \(stopCount)") }
                     NavigationLink("View previous trips") { history(workspace) }
                     Text("Keep the app open while recording. Recording stops when the app goes into the background.")
                         .font(.footnote).foregroundStyle(.secondary)

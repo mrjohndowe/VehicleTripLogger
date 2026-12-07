@@ -31,7 +31,9 @@ function validated_trip_route(mixed $points): array {
             !is_int($time) || $time <= 0 || $time < $last || $time > 253402300799999) {
             fail('Invalid GPS coordinates or timestamp.', 422, 'invalid_route');
         }
+        $stop = ($point['stop'] ?? false) === true;
         $point = ['lat'=>$lat, 'lon'=>$lon, 'time'=>$time];
+        if ($stop) $point['stop'] = true;
         $last = $time;
     }
     unset($point);
@@ -75,8 +77,14 @@ function trip_route_map(array $points): void {
       <polyline points="<?=esc($line)?>" fill="none" stroke="#1855c8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="<?=$sx?>" cy="<?=$sy?>" r="6" fill="#18764a" stroke="#fff" stroke-width="2"/>
       <circle cx="<?=$ex?>" cy="<?=$ey?>" r="4" fill="#b82c38" stroke="#fff" stroke-width="1.5"/>
+      <?php $stopNumber = 0; foreach ($points as $index => $point):
+          if (($point['stop'] ?? false) !== true) continue;
+          [$stopX, $stopY] = $coords[$index]; ?>
+      <circle cx="<?=$stopX?>" cy="<?=$stopY?>" r="9" fill="none" stroke="#fff" stroke-width="5"/>
+      <circle cx="<?=$stopX?>" cy="<?=$stopY?>" r="9" fill="none" stroke="#925000" stroke-width="3"><title>Saved stop <?=++$stopNumber?></title></circle>
+      <?php endforeach; ?>
     </svg>
-    <figcaption><?=count($points)?> GPS samples. Green marks the start and red marks the end. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</figcaption>
+    <figcaption><?=count($points)?> GPS samples. Green marks the start and red marks the end.<?php if ($stopNumber): ?> Amber rings mark <?=$stopNumber?> saved <?=$stopNumber===1 ? "stop" : "stops"?>.<?php endif; ?> Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</figcaption>
     <?php
 }
 

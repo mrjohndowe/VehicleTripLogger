@@ -38,6 +38,7 @@ struct GPSPoint: Codable {
     let lat: Double
     let lon: Double
     let time: Int64
+    var stop: Bool? = nil
 }
 
 struct VehicleLocation: Decodable, Identifiable {

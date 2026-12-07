@@ -72,7 +72,9 @@ internal class MotorlogClient(address: String, private val token: String) {
             require(workspace.optBoolean("trip_routes")) { "Install the Motorlog2 trip route update before uploading GPS trips." }
             val points = JSONArray().apply {
                 for (point in trip.routePoints) {
-                    put(JSONObject().put("lat", point.lat).put("lon", point.lon).put("time", point.time))
+                    put(JSONObject().put("lat", point.lat).put("lon", point.lon).put("time", point.time).apply {
+                        if (point.stop) put("stop", true)
+                    })
                 }
             }
             if (trip.recordingDurationMs != null || trip.maxSpeedMps != null) {
