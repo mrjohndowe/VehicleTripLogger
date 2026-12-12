@@ -46,6 +46,7 @@ struct VehicleLocation: Decodable, Identifiable {
     let latitude: Double
     let longitude: Double
     let speed: Double?
+    let travelMode: String?
     var id: Int { vehicleId }
 
     var mapURL: URL? {
@@ -110,12 +111,13 @@ struct MotorlogAPI {
         return response.locations
     }
 
-    func share(vehicleId: Int, point: GPSPoint, speed: Double?, bearing: Double?) async throws -> Bool {
+    func share(vehicleId: Int, point: GPSPoint, speed: Double?, bearing: Double?, travelMode: String?) async throws -> Bool {
         var data: [String: Any] = [
             "vehicle_id": vehicleId, "latitude": point.lat, "longitude": point.lon, "sampled_ms": point.time
         ]
         if let speed { data["speed"] = speed }
         if let bearing { data["bearing"] = bearing }
+        if let travelMode { data["travel_mode"] = travelMode }
         struct Response: Decodable { let published: Bool? }
         let response: Response = try await request("live", body: try JSONSerialization.data(withJSONObject: data))
         return response.published ?? true

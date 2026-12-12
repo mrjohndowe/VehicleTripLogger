@@ -65,7 +65,7 @@ function write_account(PDO $db, array $actor, string $action, array $data): arra
 
 function live_vehicles(PDO $db, ?int $vehicle = null): array {
     $cutoff=(int)(microtime(true)*1000)-45_000;
-    $sql='SELECT vehicle_id,latitude,longitude,speed,bearing,declination,sampled_ms,received_at FROM vehicle_live WHERE sampled_ms>=?';
+    $sql='SELECT vehicle_id,latitude,longitude,speed,bearing,declination,travel_mode,sampled_ms,received_at FROM vehicle_live WHERE sampled_ms>=?';
     return $vehicle===null ? rows($db,$sql.' ORDER BY vehicle_id',[$cutoff]) : rows($db,$sql.' AND vehicle_id=?',[$cutoff,$vehicle]);
 }
 
@@ -79,6 +79,8 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
     $speed=isset($data['speed']) ? live_number($data['speed'],0,200,'Speed') : null;
     $bearing=isset($data['bearing']) ? live_number($data['bearing'],0,360,'Bearing') : null;
     $declination=isset($data['declination']) ? live_number($data['declination'],-180,180,'Magnetic declination') : null;
+    $mode=$data['travel_mode'] ?? null;
+    if ($mode!==null && !in_array($mode,['walking','vehicle','cycling'],true)) fail('Invalid travel mode.');
     $published=false;
     $db->beginTransaction();
     try {
@@ -93,7 +95,7 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
                 $bearing=live_course((float)$old['latitude'],(float)$old['longitude'],$latitude,$longitude);
             }
             $fields=['user_id'=>(int)$actor['id'],'latitude'=>$latitude,'longitude'=>$longitude,'speed'=>$speed,
-                'bearing'=>$bearing,'declination'=>$declination,'sampled_ms'=>$sample,'received_at'=>now_iso()];
+                'bearing'=>$bearing,'declination'=>$declination,'travel_mode'=>$mode,'sampled_ms'=>$sample,'received_at'=>now_iso()];
             if ($old) statement($db,'DELETE FROM vehicle_live WHERE vehicle_id=?',[$id]);
             insert_row($db,'vehicle_live',['vehicle_id'=>$id,...$fields]);
             $published=true;

@@ -134,7 +134,7 @@ try {
                 echo '<figure><div class="live-map-stage"><div class="live-orientation">'.esc($label).'</div>';
                 echo '<div class="live-compass" aria-label="True north"><svg viewBox="0 0 36 36" aria-hidden="true"><path transform="rotate('.esc($rotation).' 18 18)" d="M18 5l-6 19 6-4 6 4Z" fill="#ff586c"/><text x="18" y="31" text-anchor="middle" fill="#fff" font-size="9">N</text></svg></div>';
                 echo '<div class="live-vehicle-callout"><strong>'.esc($name).'</strong><div><b>'.esc($speed).'</b><span>'.esc($direction).'</span></div></div>';
-                trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true,$rotation,$bearing);
+                trip_route_map([['lat'=>$point['latitude'],'lon'=>$point['longitude']]],true,$rotation,$bearing,$point['travel_mode']);
                 echo '</div><figcaption>'.trip_map_attribution().'</figcaption></figure>';
             }
             else echo '<p>No recent location.</p>';

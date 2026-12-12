@@ -152,6 +152,24 @@ class TripLocationService : Service(), LocationListener {
     private var liveClient: MotorlogClient? = null
     private var liveVehicleId = 0
     private var lastShare = -10_000L
+    private var travelMode: String? = null
+    private var candidateMode: String? = null
+    private var candidateSince = 0L
+
+    private fun observeTravelMode(speed: Double?, sampleTime: Long) {
+        val mode = when {
+            speed == null -> null
+            speed >= 5.0 -> "vehicle"
+            speed in 0.6..2.4 -> "walking"
+            else -> null
+        }
+        if (mode != candidateMode || sampleTime < candidateSince) {
+            candidateMode = mode
+            candidateSince = sampleTime
+        } else if (mode != null && sampleTime - candidateSince >= if (mode == "walking") 12_000L else 4_000L) {
+            travelMode = mode
+        }
+    }
     private var liveRequest: Job? = null
     private var lastSharedSample: Long? = null
     private var shuttingDown = false
@@ -284,12 +302,15 @@ class TripLocationService : Service(), LocationListener {
         }
         val client = liveClient
         val now = SystemClock.elapsedRealtime()
+        val speed = location.speed.toDouble().takeIf {
+            location.hasSpeed() && (!location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 3f) && it in 0.0..200.0
+        }
+        val reliableSpeed = speed?.takeIf { !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 1f }
+        observeTravelMode(reliableSpeed, now)
         if (client != null && now - lastShare >= 10_000L && liveRequest?.isActive != true) {
             lastShare = now
             val point = TripPoint(location.latitude, location.longitude, location.time)
-            val speed = location.speed.toDouble().takeIf {
-                location.hasSpeed() && (!location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 3f) && it in 0.0..200.0
-            }
+            val mode = travelMode
             val bearing = location.bearing.toDouble().takeIf {
                 location.hasBearing() && (speed ?: 0.0) >= 1.5 &&
                     (!location.hasBearingAccuracy() || location.bearingAccuracyDegrees <= 35f)
@@ -302,7 +323,7 @@ class TripLocationService : Service(), LocationListener {
             liveRequest = sharingScope.launch {
                 try {
                     val accepted = runInterruptible(Dispatchers.IO) {
-                        client.shareLocation(vehicle, point, speed, bearing, declination)
+                        client.shareLocation(vehicle, point, speed, bearing, declination, mode)
                     }
                     if (accepted) lastSharedSample = point.time
                     TripRouteDraft.liveStatus = speed?.let { "Sharing live · ${formatTripSpeed(it)}" } ?: "Sharing live · Speed unavailable"

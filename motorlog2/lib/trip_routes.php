@@ -45,7 +45,7 @@ function trip_route_storage(PDO $db, int $id, array $points): void {
     if ($points) insert_row($db, 'trip_routes', ['trip_id'=>$id, 'points'=>json_text($points)]);
 }
 
-function trip_route_map(array $points, bool $live = false, float $rotation = 0, ?float $bearing = null): void {
+function trip_route_map(array $points, bool $live = false, float $rotation = 0, ?float $bearing = null, ?string $travelMode = null): void {
     $projected = [];
     $previous = null;
     foreach ($points as $point) {
@@ -89,6 +89,15 @@ function trip_route_map(array $points, bool $live = false, float $rotation = 0, 
       <?php endforeach; ?>
       <g data-traffic-markers data-world="<?=$world?>" data-left="<?=$left?>" data-top="<?=$top?>"></g><?php endif; ?>
       </g>
+      <?php if ($live && in_array($travelMode,['walking','cycling'],true)): ?>
+      <g transform="translate(<?=$ex?> <?=$ey?>)" role="img" aria-label="<?=$travelMode==='walking'?'On foot':'Cycling'?>">
+        <circle r="17" fill="#1855c8" stroke="#fff" stroke-width="2"/>
+        <circle cy="-8" r="2.5" fill="#fff"/>
+        <path d="M0 -3l-1 7 -5 7M-1 4l6 7M0 -3l-5 5M0 -3l5 5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+      <?php elseif ($live && $travelMode===null): ?>
+      <circle cx="<?=$ex?>" cy="<?=$ey?>" r="8" fill="#1855c8" stroke="#fff" stroke-width="3" aria-label="Travel mode unknown"/>
+      <?php else: ?>
       <g<?=$live?'':' data-trip-car class="trip-replay-car"'?> transform="translate(<?=$live?$ex:$sx?> <?=$live?$ey:$sy?>) rotate(<?=$bearing===null?0:$bearing+$rotation?>)">
         <?php if ($live && $bearing!==null): ?><path d="M0 -27 L-5 -19 H5 Z" fill="#c0172d" stroke="#fff" stroke-width="1.5"/><?php endif; ?>
         <g<?=$live?'':' transform="scale(.32)"'?>>
@@ -96,6 +105,7 @@ function trip_route_map(array $points, bool $live = false, float $rotation = 0, 
         <path d="M-6 -10 H6 L8 -4 H-8Z M-7 6 H7 V10 H-7Z" fill="#f8fafc"/>
         </g>
       </g>
+      <?php endif; ?>
     </svg>
     <?php if (!$live): ?><figcaption><?=count($points)?> GPS samples. Green marks the start and red marks the end.<?php if ($stopNumber): ?> Amber rings mark <?=$stopNumber?> saved <?=$stopNumber===1 ? "stop" : "stops"?>.<?php endif; ?> <?=trip_map_attribution()?></figcaption><?php endif; ?>
     <?php

@@ -76,6 +76,13 @@ $sample=(int)(microtime(true)*1000);
 save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'speed'=>10,'sampled_ms'=>$sample]);
 save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-104.6,'speed'=>11,'sampled_ms'=>$sample-1]);
 ensure((float)live_vehicles($db,$v)[0]['speed']===10.0,'Out-of-order sample replaced current speed');
+ensure(live_vehicles($db,$v)[0]['travel_mode']===null,'Legacy location should have no travel mode');
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'speed'=>1.2,'sampled_ms'=>$sample+1,'travel_mode'=>'walking']);
+ensure(live_vehicles($db,$v)[0]['travel_mode']==='walking','Walking mode was not saved');
+yes_fault(fn()=>save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'sampled_ms'=>$sample+2,'travel_mode'=>'invalid']));
+ob_start();
+trip_route_map([['lat'=>38.2,'lon'=>-104.6]],true,0,null,'walking');
+ensure(str_contains(ob_get_clean(),'aria-label="On foot"'),'Live map omitted the person marker');
 statement($db,'UPDATE vehicle_live SET sampled_ms=?',[$sample-46_000]);
 ensure(live_vehicles($db)===[],'Expired sample is still visible');
 $apk=['tag_name'=>'v1.1.9','published_at'=>'2026-12-06','draft'=>false,'prerelease'=>false,

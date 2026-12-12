@@ -1,4 +1,5 @@
 import CoreLocation
+import CoreMotion
 import SwiftUI
 
 @main
@@ -37,6 +38,49 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var updateMessage = ""
     private(set) var api: MotorlogAPI?
     private let gps = CLLocationManager()
+    private let motion = CMMotionActivityManager()
+    private var motionActive = false
+    private var detectedTravelMode: String?
+    private var gpsTravelMode: String?
+    private var candidateMode: String?
+    private var candidateSince = Date.distantPast
+
+    private func startMotionDetection() {
+        guard !motionActive, CMMotionActivityManager.isActivityAvailable() else { return }
+        motionActive = true
+        motion.startActivityUpdates(to: .main) { [weak self] activity in
+            guard let activity, activity.confidence != .low else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.motionActive else { return }
+                if activity.automotive { self.detectedTravelMode = "vehicle" }
+                else if activity.walking || activity.running { self.detectedTravelMode = "walking" }
+                else if activity.cycling { self.detectedTravelMode = "cycling" }
+            }
+        }
+    }
+
+    private func stopMotionDetection() {
+        motion.stopActivityUpdates()
+        motionActive = false
+        detectedTravelMode = nil
+        gpsTravelMode = nil
+        candidateMode = nil
+    }
+
+    private func observeTravelMode(_ location: CLLocation) {
+        let mode: String?
+        if !(0...1).contains(location.speedAccuracy) { mode = nil }
+        else if location.speed >= 5 { mode = "vehicle" }
+        else if (0.6...2.4).contains(location.speed) { mode = "walking" }
+        else { mode = nil }
+
+        if candidateMode != mode || location.timestamp < candidateSince {
+            candidateMode = mode
+            candidateSince = location.timestamp
+        } else if let mode, location.timestamp.timeIntervalSince(candidateSince) >= (mode == "walking" ? 12 : 4) {
+            gpsTravelMode = mode
+        }
+    }
     private var lastShared: GPSPoint?
     private var pendingShare: Task<Void, Never>?
     private var lastShareAttempt: Date?
@@ -103,6 +147,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             return
         }
         backgroundVehicle = id
+        startMotionDetection()
         lastShareAttempt = nil
         status = "Waiting for GPS to share in the background."
         if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
@@ -137,6 +182,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             lastShareAttempt = nil
         }
         recording = true
+        if shareLive { startMotionDetection() }
         status = "Waiting for GPS…"
         if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
         else { gps.startUpdatingLocation() }
@@ -180,6 +226,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func finishSharing(vehicle: Int?) {
+        stopMotionDetection()
         let client = api
         let pending = pendingShare
         stopping = true
@@ -218,6 +265,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let point = GPSPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
                              time: Int64(location.timestamp.timeIntervalSince1970 * 1000))
         let speed = (0...200).contains(location.speed) ? location.speed : nil
+        observeTravelMode(location)
         if recording, draft.points.last.map({ point.time > $0.time }) ?? true {
             latestFix = point
             if let speed, speed > (draft.maxSpeed ?? -1) { draft.maxSpeed = speed }
@@ -234,10 +282,11 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
               lastShareAttempt.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else { return }
         lastShareAttempt = Date()
         let bearing = (0..<360).contains(location.course) && (speed ?? 0) >= 1.5 ? location.course : nil
+        let travelMode = detectedTravelMode ?? gpsTravelMode
         pendingShare = Task {
             defer { pendingShare = nil }
             do {
-                if try await client.share(vehicleId: id, point: point, speed: speed, bearing: bearing) {
+                if try await client.share(vehicleId: id, point: point, speed: speed, bearing: bearing, travelMode: travelMode) {
                     lastShared = point
                 }
                 if recording { status = "Recording and sharing live location." }
@@ -410,7 +459,9 @@ private struct LoggerScreen: View {
                 let km = model.workspace?.settings.unit == "km"
                 let speed = location.speed.map { ($0 * (km ? 3.6 : 2.236936)).formatted(.number.precision(.fractionLength(1))) }
                 VStack(alignment: .leading) {
-                    Text(model.workspace?.vehicles.first(where: { $0.id == location.vehicleId })?.name ?? "Vehicle").font(.headline)
+                    Label(model.workspace?.vehicles.first(where: { $0.id == location.vehicleId })?.name ?? "Vehicle",
+                          systemImage: location.travelMode == "vehicle" ? "car.fill" : location.travelMode == nil ? "location.fill" : "figure.walk")
+                        .font(.headline)
                     Text(speed.map { "\($0) \(km ? "km/h" : "mph")" } ?? "Speed unavailable")
                     if let url = location.mapURL { Link("Open in Apple Maps", destination: url) }
                 }
