@@ -5,7 +5,6 @@ import SwiftUI
 @MainActor
 struct VehicleTripLoggerApp: App {
     @StateObject private var model = LoggerModel()
-    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -13,9 +12,6 @@ struct VehicleTripLoggerApp: App {
                 .tint(Color(red: 0.75, green: 0.09, blue: 0.18))
                 .preferredColorScheme(.dark)
                 .task { if !model.token.isEmpty { await model.connect() } }
-                .onChange(of: phase) { _, phase in
-                    if phase == .background { model.stopRecording() }
-                }
         }
     }
 }
@@ -31,6 +27,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var status = ""
     @Published var shareLive = false
     @Published var recording = false
+    @Published private(set) var backgroundVehicle: Int?
     @Published private(set) var stopFeedback = ""
     @Published var busy = false
     @Published var locations: [VehicleLocation] = []
@@ -53,11 +50,14 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         gps.delegate = self
         gps.desiredAccuracy = kCLLocationAccuracyBest
+        gps.allowsBackgroundLocationUpdates = true
+        gps.showsBackgroundLocationIndicator = true
+        gps.pausesLocationUpdatesAutomatically = false
         gps.activityType = .automotiveNavigation
     }
 
     func connect() async {
-        guard !busy, !recording else { return }
+        guard !busy, !recording, backgroundVehicle == nil else { return }
         busy = true
         defer { busy = false }
         do {
@@ -87,6 +87,39 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func toggleBackgroundSharing() {
+        guard !recording, !stopping else { return }
+        if let id = backgroundVehicle {
+            backgroundVehicle = nil
+            gps.stopUpdatingLocation()
+            finishSharing(vehicle: id)
+            status = "Background sharing is off."
+            return
+        }
+        guard workspace?.liveTracking == true, let id = draft.vehicleId,
+              workspace?.vehicles.contains(where: { $0.id == id }) == true else { return }
+        guard gps.authorizationStatus != .denied, gps.authorizationStatus != .restricted else {
+            status = "Allow location access in iOS Settings to share in the background."
+            return
+        }
+        backgroundVehicle = id
+        lastShareAttempt = nil
+        status = "Waiting for GPS to share in the background."
+        if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
+        else { gps.startUpdatingLocation() }
+    }
+
+    var estimatedEnd: String? {
+        guard draft.points.count >= 2, let start = Double(draft.start), start.isFinite, start >= 0 else { return nil }
+        let meters = zip(draft.points, draft.points.dropFirst()).reduce(0.0) { total, pair in
+            let from = CLLocation(latitude: pair.0.lat, longitude: pair.0.lon)
+            let to = CLLocation(latitude: pair.1.lat, longitude: pair.1.lon)
+            return total + from.distance(from: to)
+        }
+        let unitMeters = workspace?.settings.unit == "km" ? 1000.0 : 1609.344
+        return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), start + meters / unitMeters)
+    }
+
     func startRecording() {
         guard !recording, !stopping, draft.points.count < 5_000, let id = draft.vehicleId, workspace?.vehicles.contains(where: { $0.id == id }) == true else {
             status = "Choose an assigned vehicle first."
@@ -99,8 +132,10 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         recordingVehicle = id
         latestFix = nil
         stopFeedback = ""
-        lastShared = nil
-        lastShareAttempt = nil
+        if backgroundVehicle == nil {
+            lastShared = nil
+            lastShareAttempt = nil
+        }
         recording = true
         status = "Waiting for GPS…"
         if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
@@ -134,14 +169,20 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func stopRecording() {
         guard recording else { return }
-        gps.stopUpdatingLocation()
         recording = false
         let vehicle = recordingVehicle
+        recordingVehicle = nil
+        status = "Recording stopped. Review the trip and upload when ready."
+        if backgroundVehicle == nil {
+            gps.stopUpdatingLocation()
+            finishSharing(vehicle: vehicle)
+        }
+    }
+
+    private func finishSharing(vehicle: Int?) {
         let client = api
         let pending = pendingShare
         stopping = true
-        recordingVehicle = nil
-        status = "Recording stopped. Review the trip and upload when ready."
         Task {
             await pending?.value
             if let vehicle, let sample = lastShared?.time {
@@ -153,38 +194,44 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard recording else { return }
+        guard recording || backgroundVehicle != nil else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse: manager.startUpdatingLocation()
         case .denied, .restricted:
-            stopRecording()
+            if let id = backgroundVehicle {
+                backgroundVehicle = nil
+                manager.stopUpdatingLocation()
+                finishSharing(vehicle: id)
+                recording = false
+                recordingVehicle = nil
+            } else {
+                stopRecording()
+            }
             status = "Location access is off. Enable it in iOS Settings to record a route."
         default: break
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard recording, let location = locations.last, location.horizontalAccuracy >= 0,
+        guard recording || backgroundVehicle != nil, let location = locations.last, location.horizontalAccuracy >= 0,
               abs(location.timestamp.timeIntervalSinceNow) < 30 else { return }
         let point = GPSPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
                              time: Int64(location.timestamp.timeIntervalSince1970 * 1000))
-        if let previous = draft.points.last, point.time <= previous.time { return }
-        latestFix = point
         let speed = (0...200).contains(location.speed) ? location.speed : nil
-        if let speed { draft.maxSpeed = max(draft.maxSpeed ?? 0, speed) }
-        if draft.points.count < 5_000, draft.points.last.map({ point.time - $0.time >= 14_000 }) ?? true {
-            draft.points.append(point)
+        if recording, draft.points.last.map({ point.time > $0.time }) ?? true {
+            latestFix = point
+            if let speed, speed > (draft.maxSpeed ?? -1) { draft.maxSpeed = speed }
+            if draft.points.count < 5_000, draft.points.last.map({ point.time - $0.time >= 14_000 }) ?? true {
+                draft.points.append(point)
+            }
+            if draft.points.count >= 5_000 {
+                stopRecording()
+                status = "Route limit reached. Save this trip to continue."
+            }
         }
-        if draft.points.count >= 5_000 {
-            stopRecording()
-            status = "Route limit reached. Save this trip to continue."
-            return
-        }
-        guard shareLive, let client = api, let id = recordingVehicle, pendingShare == nil,
-              lastShareAttempt.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else {
-            if !shareLive { status = "Recording route." }
-            return
-        }
+        guard let id = backgroundVehicle ?? (shareLive ? recordingVehicle : nil),
+              let client = api, pendingShare == nil,
+              lastShareAttempt.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else { return }
         lastShareAttempt = Date()
         let bearing = (0..<360).contains(location.course) && (speed ?? 0) >= 1.5 ? location.course : nil
         pendingShare = Task {
@@ -194,14 +241,15 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                     lastShared = point
                 }
                 if recording { status = "Recording and sharing live location." }
+                else if backgroundVehicle != nil { status = "Sharing location in the background." }
             } catch {
-                if recording { status = "Recording locally. Live sharing will retry." }
+                if recording || backgroundVehicle != nil { status = "Live sharing will retry." }
             }
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if recording { status = error.localizedDescription }
+        if recording || backgroundVehicle != nil { status = error.localizedDescription }
     }
 
     func upload() async {
@@ -295,7 +343,7 @@ private struct LoggerScreen: View {
                 }.disabled(model.recording || model.busy)
                 Section("GPS route") {
                     Toggle("Share live location", isOn: $model.shareLive)
-                        .disabled(model.recording || workspace.liveTracking != true)
+                        .disabled(model.recording || workspace.liveTracking != true || model.backgroundVehicle != nil)
                     Button(model.recording ? "Stop recording" : "Start recording") {
                         if model.recording { model.stopRecording() } else { model.startRecording() }
                     }.disabled(model.busy)
@@ -307,14 +355,27 @@ private struct LoggerScreen: View {
                     let stopCount = model.draft.points.filter { $0.stop == true }.count
                     if stopCount > 0 { Text("Saved stops: \(stopCount)") }
                     NavigationLink("View previous trips") { history(workspace) }
-                    Text("Keep the app open while recording. Recording stops when the app goes into the background.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    if model.backgroundVehicle != nil || workspace.liveTracking == true {
+                        Button(model.backgroundVehicle == nil ? "Turn on background sharing" : "Turn off background sharing") {
+                            model.toggleBackgroundSharing()
+                        }.disabled(model.recording || (model.draft.vehicleId == nil && model.backgroundVehicle == nil))
+                        if let id = model.backgroundVehicle {
+                            Text("Background sharing is on for vehicle #\(id).")
+                        }
+                        Text("Background sharing sends the selected vehicle's location to Motorlog while the app is in the background or the screen is locked.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section("Trip details") {
                     TextField("Date (YYYY-MM-DD)", text: $model.draft.date)
                     TextField("Purpose", text: $model.draft.purpose)
                     TextField("Start odometer (\(workspace.settings.unit))", text: $model.draft.start).keyboardType(.decimalPad)
                     TextField("End odometer (\(workspace.settings.unit))", text: $model.draft.end).keyboardType(.decimalPad)
+                    if let estimate = model.estimatedEnd {
+                        Button("Use GPS estimate (\(estimate) \(workspace.settings.unit))") {
+                            model.draft.end = estimate
+                        }
+                    }
                     TextField("Notes", text: $model.draft.notes, axis: .vertical)
                     Button("Upload trip") { Task { await model.upload() } }.disabled(model.recording || model.busy)
                     Button("Discard draft", role: .destructive) { confirmDiscard = true }.disabled(model.recording || model.busy)
@@ -370,7 +431,7 @@ private struct LoggerScreen: View {
             Section("Motorlog connection") {
                 TextField("HTTPS workspace address", text: $model.address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("Personal API token", text: $model.token)
-                Button("Connect and sync") { Task { await model.connect() } }.disabled(model.recording || model.busy)
+                Button("Connect and sync") { Task { await model.connect() } }.disabled(model.recording || model.busy || model.backgroundVehicle != nil)
                 if !model.status.isEmpty { Text(model.status) }
             }
             if model.api != nil {

@@ -25,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import java.util.Locale
@@ -50,6 +51,7 @@ internal object TripRouteDraft {
     var liveStatus by mutableStateOf<String?>(null)
     var points by mutableStateOf(emptyList<TripPoint>())
         private set
+    var trackingVehicle by mutableStateOf<Int?>(null)
     var recording by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var maxSpeedMps by mutableStateOf<Double?>(null)
@@ -151,6 +153,12 @@ class TripLocationService : Service(), LocationListener {
     private var liveVehicleId = 0
     private var lastShare = -10_000L
     private var liveRequest: Job? = null
+    private var lastSharedSample: Long? = null
+    private var shuttingDown = false
+    private var tripSharingVehicle = 0
+    private var trackingVehicle = 0
+    private var listening = false
+    private val trackingSettings get() = getSharedPreferences("continuous_location", MODE_PRIVATE)
 
     private val manager get() = getSystemService(LocationManager::class.java)
 
@@ -158,21 +166,45 @@ class TripLocationService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") {
-            stopSelf()
+            trackingSettings.edit().remove("vehicle").apply()
+            stopSharingAndExit()
             return START_NOT_STICKY
         }
-        if (TripRouteDraft.recording) return START_NOT_STICKY
+        if (shuttingDown) return START_NOT_STICKY
         TripRouteDraft.load(this)
-        liveVehicleId = intent?.getIntExtra("live_vehicle_id", 0) ?: 0
-        if (liveVehicleId > 0) {
+        val continuous = intent == null || intent.action == "track"
+        if (continuous) {
+            trackingVehicle = intent?.getIntExtra("live_vehicle_id", 0)
+                ?: trackingSettings.getInt("vehicle", 0)
+            val currentSite = motorlogSite(Store(this).motorlogAddress)
+            if (trackingVehicle <= 0 || (intent == null && trackingSettings.getString("site", null) != currentSite)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        } else if (intent?.action == "stop_trip") {
+            if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
+            tripSharingVehicle = 0
+            if (trackingVehicle == 0) {
+                stopSharingAndExit()
+                return START_NOT_STICKY
+            }
+        } else if (!TripRouteDraft.recording) {
+            if (TripRouteDraft.points.size >= 5000) {
+                TripRouteDraft.error = "Route is full. Save the trip before starting another recording."
+                if (trackingVehicle == 0) stopSelf()
+                return restartMode()
+            }
+            tripSharingVehicle = intent?.getIntExtra("live_vehicle_id", 0) ?: 0
+        }
+        val requestedVehicle = if (trackingVehicle > 0) trackingVehicle else tripSharingVehicle
+        if (requestedVehicle != liveVehicleId) {
+            liveRequest?.cancel()
+            lastShare = -10_000L
+            lastSharedSample = null
+            liveVehicleId = requestedVehicle
             val store = Store(this)
             liveClient = runCatching { MotorlogClient(store.motorlogAddress, store.motorlogToken()) }.getOrNull()
             TripRouteDraft.liveStatus = if (liveClient == null) "Live location unavailable. Check your Motorlog connection." else "Waiting for GPS to share location."
-        }
-        if (TripRouteDraft.points.size >= 5000) {
-            TripRouteDraft.error = "Route is full. Save the trip before starting another recording."
-            stopSelf()
-            return START_NOT_STICKY
         }
         val channel = "trip_route"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -185,8 +217,8 @@ class TripLocationService : Service(), LocationListener {
         try {
             startForeground(31, Notification.Builder(this, channel)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle("Recording trip location")
-                .setContentText("Tap Stop when you reach your destination.")
+                .setContentTitle(if (trackingVehicle > 0) "Background location sharing" else "Recording trip location")
+                .setContentText(if (trackingVehicle > 0) "Sharing vehicle location with your Motorlog workspace." else "Tap Stop when you reach your destination.")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
@@ -196,20 +228,60 @@ class TripLocationService : Service(), LocationListener {
                 manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
                 else -> error("Turn on location services and allow precise location for GPS recording.")
             }
-            manager.requestLocationUpdates(provider, 1_000L, 0f, this, Looper.getMainLooper())
-            TripRouteDraft.startTiming()
+            if (!listening) {
+                manager.requestLocationUpdates(provider, 1_000L, 0f, this, Looper.getMainLooper())
+                listening = true
+            }
+            TripRouteDraft.trackingVehicle = trackingVehicle.takeIf { it > 0 }
+            if (continuous) {
+                trackingSettings.edit().putInt("vehicle", trackingVehicle)
+                    .putString("site", motorlogSite(Store(this).motorlogAddress)).apply()
+            }
+            if (intent?.action == "record" && !TripRouteDraft.recording) TripRouteDraft.startTiming()
             TripRouteDraft.error = null
         } catch (failure: RuntimeException) {
             TripRouteDraft.error = failure.message ?: "Could not start location recording."
+            trackingSettings.edit().remove("vehicle").apply()
             stopSelf()
+            return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+        return restartMode()
     }
 
+    private fun stopSharingAndExit() {
+        if (shuttingDown) return
+        shuttingDown = true
+        if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
+        val client = liveClient
+        val vehicle = liveVehicleId
+        val pending = liveRequest
+        sharingScope.launch {
+            try {
+                pending?.join()
+                val sample = lastSharedSample
+                if (client != null && sample != null) {
+                    runInterruptible(Dispatchers.IO) { client.stopSharing(vehicle, sample) }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The server expires the last location if it cannot be cleared immediately.
+            } finally {
+                stopSelf()
+            }
+        }
+    }
+
+    private fun restartMode() = if (trackingVehicle > 0) START_STICKY else START_NOT_STICKY
+
     override fun onLocationChanged(location: Location) {
-        if (!TripRouteDraft.recording) return
-        TripRouteDraft.observeLocation(location)
-        TripRouteDraft.observeSpeed(this, location)
+        if (shuttingDown) return
+        val ageMs = SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000
+        if (ageMs !in 0L..10_000L) return
+        if (TripRouteDraft.recording) {
+            TripRouteDraft.observeLocation(location)
+            TripRouteDraft.observeSpeed(this, location)
+        }
         val client = liveClient
         val now = SystemClock.elapsedRealtime()
         if (client != null && now - lastShare >= 10_000L && liveRequest?.isActive != true) {
@@ -226,9 +298,13 @@ class TripLocationService : Service(), LocationListener {
                 location.latitude.toFloat(), location.longitude.toFloat(),
                 if (location.hasAltitude()) location.altitude.toFloat() else 0f, location.time
             ).declination.toDouble()
+            val vehicle = liveVehicleId
             liveRequest = sharingScope.launch {
                 try {
-                    runInterruptible(Dispatchers.IO) { client.shareLocation(liveVehicleId, point, speed, bearing, declination) }
+                    val accepted = runInterruptible(Dispatchers.IO) {
+                        client.shareLocation(vehicle, point, speed, bearing, declination)
+                    }
+                    if (accepted) lastSharedSample = point.time
                     TripRouteDraft.liveStatus = speed?.let { "Sharing live · ${formatTripSpeed(it)}" } ?: "Sharing live · Speed unavailable"
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -237,32 +313,37 @@ class TripLocationService : Service(), LocationListener {
                 }
             }
         }
+        if (!TripRouteDraft.recording) return
+        val last = TripRouteDraft.points.lastOrNull()
         if (TripRouteDraft.points.size >= 5000) {
-            TripRouteDraft.error = "Route limit reached. Save the trip to keep these points."
-            stopSelf()
+            finishFullRoute()
             return
         }
-        val last = TripRouteDraft.points.lastOrNull()
         if (last != null && location.time - last.time < 14_000L) return
         TripRouteDraft.add(this, TripPoint(location.latitude, location.longitude, location.time))
-        if (TripRouteDraft.points.size >= 5000) {
-            TripRouteDraft.error = "Route limit reached. Save the trip to keep these points."
-            stopSelf()
-        }
+        if (TripRouteDraft.points.size >= 5000) finishFullRoute()
+    }
+
+    private fun finishFullRoute() {
+        TripRouteDraft.error = "Route limit reached. Save the trip to keep these points."
+        if (trackingVehicle > 0) TripRouteDraft.stopTiming(this) else stopSharingAndExit()
     }
 
     @Deprecated("Compatibility with Android 8 and 9 location callbacks")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
-    override fun onProviderEnabled(provider: String) = Unit
+    override fun onProviderEnabled(provider: String) {
+        TripRouteDraft.error = null
+    }
 
     override fun onProviderDisabled(provider: String) {
         TripRouteDraft.error = "Location was turned off. Turn it back on to resume recording."
-        stopSelf()
+        if (trackingVehicle == 0) stopSharingAndExit()
     }
 
     override fun onDestroy() {
         sharingScope.cancel()
+        TripRouteDraft.trackingVehicle = null
         TripRouteDraft.liveStatus = null
         manager.removeUpdates(this)
         if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
@@ -278,16 +359,24 @@ internal fun TripRecordingControls(vehicleId: Int?, onViewPreviousTrips: () -> U
     val context = LocalContext.current
     val service = Intent(context, TripLocationService::class.java)
     var shareLive by remember(vehicleId) { mutableStateOf(false) }
-    fun start() {
+    var requestedAction by rememberSaveable { mutableStateOf("record") }
+    fun start(action: String) {
         try {
-            ContextCompat.startForegroundService(context, service.putExtra("live_vehicle_id", if (shareLive) vehicleId ?: 0 else 0))
+            ContextCompat.startForegroundService(context, Intent(service).setAction(action)
+                .putExtra("live_vehicle_id", if (shareLive || action == "track") vehicleId ?: 0 else 0))
         } catch (_: RuntimeException) {
             TripRouteDraft.error = "Could not start recording. Open the trip screen and try again."
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (it.values.any { granted -> granted }) start()
+        if (it.values.any { granted -> granted }) start(requestedAction)
         else TripRouteDraft.error = "Allow location access to record a route."
+    }
+    fun startWithPermission(action: String) {
+        requestedAction = action
+        if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
+            hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)) start(action)
+        else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
     var displayDuration by remember { mutableStateOf(TripRouteDraft.durationMs) }
     LaunchedEffect(TripRouteDraft.recording, TripRouteDraft.elapsedMs) {
@@ -313,21 +402,31 @@ internal fun TripRecordingControls(vehicleId: Int?, onViewPreviousTrips: () -> U
         Checkbox(
             checked = shareLive,
             onCheckedChange = { shareLive = it },
-            enabled = vehicleId != null && !TripRouteDraft.recording
+            enabled = vehicleId != null && !TripRouteDraft.recording && TripRouteDraft.trackingVehicle == null
         )
         Text("Share live location with Motorlog users")
     }
     Button(onClick = {
-        if (TripRouteDraft.recording) context.stopService(service)
-        else if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
-            hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)) start()
-        else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        if (TripRouteDraft.recording) context.startService(Intent(service).setAction("stop_trip"))
+        else startWithPermission("record")
     }) {
         Text(when {
             TripRouteDraft.recording -> "Stop recording"
             TripRouteDraft.points.isNotEmpty() || TripRouteDraft.elapsedMs > 0 -> "Resume recording"
             else -> "Start recording"
         })
+    }
+    val trackingVehicle = TripRouteDraft.trackingVehicle
+    if (trackingVehicle != null || vehicleId != null) {
+        Text("Background sharing sends this vehicle's location to Motorlog while the app is in the background or the screen is locked.")
+        if (trackingVehicle != null) Text("Background sharing is on for vehicle #$trackingVehicle")
+        TextButton(
+            enabled = !TripRouteDraft.recording,
+            onClick = {
+                if (trackingVehicle != null) context.startService(Intent(service).setAction("stop"))
+                else startWithPermission("track")
+            }
+        ) { Text(if (trackingVehicle != null) "Turn off background sharing" else "Turn on background sharing") }
     }
     if (TripRouteDraft.recording) {
         Button(onClick = { TripRouteDraft.saveStop(context) }) { Text("Save stop") }

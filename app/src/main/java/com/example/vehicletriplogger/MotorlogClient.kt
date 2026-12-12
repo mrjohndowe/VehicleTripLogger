@@ -38,11 +38,16 @@ internal class MotorlogClient(address: String, private val token: String) {
 
     fun liveLocations(): JSONArray = request("live").getJSONArray("locations")
 
-    fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?, bearing: Double?, declination: Double) {
+    fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?, bearing: Double?, declination: Double): Boolean {
         val data = JSONObject().put("vehicle_id", vehicleId).put("latitude", point.lat)
             .put("longitude", point.lon).put("sampled_ms", point.time).put("speed", speed ?: JSONObject.NULL)
             .put("bearing", bearing ?: JSONObject.NULL).put("declination", declination)
-        request("live", data.toString())
+        return request("live", data.toString()).optBoolean("published", true)
+    }
+
+    fun stopSharing(vehicleId: Int, sampledMs: Long) {
+        val data = JSONObject().put("vehicle_id", vehicleId).put("sampled_ms", sampledMs)
+        request("live-stop", data.toString())
     }
 
     fun sendTrip(trip: Trip, vehicle: JSONObject, workspace: JSONObject) {

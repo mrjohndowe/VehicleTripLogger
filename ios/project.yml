@@ -11,6 +11,12 @@ targets:
   VehicleTripLogger:
     type: application
     platform: iOS
+    info:
+      path: Info.plist
+      properties:
+        NSLocationWhenInUseUsageDescription: Record your trip route and, when enabled, share vehicle location with your Motorlog workspace.
+        UIBackgroundModes:
+          - location
     sources:
       - path: VehicleTripLogger
         excludes: [PrivacyInfo.xcprivacy]
@@ -21,7 +27,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mrjohndowe.VehicleTripLogger
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Vehicle Trip Logger
-        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Record your trip route and, when enabled, share vehicle location with your Motorlog workspace.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

@@ -161,7 +161,13 @@ fun MotorlogSettings(
                         .filter { it.optInt("active") == 1 }
                         .map { MotorlogChoice(it.getInt("id"), it.getString("name")) },
                     vehicles = (0 until vehicles.length()).map(vehicles::getJSONObject)
-                        .map { MotorlogChoice(it.getInt("id"), motorlogVehicleName(it)) }
+                        .map {
+                            val reading = it.optDouble("current_odometer").takeIf { value -> value.isFinite() && value >= 0 }
+                            val miles = if (connected.optJSONObject("settings")?.optString("unit") == "km") {
+                                reading?.div(1.609344)
+                            } else reading
+                            MotorlogChoice(it.getInt("id"), motorlogVehicleName(it), miles)
+                        }
                 )
                 onDirectoryChange(directory)
                 selectedVehicles = emptySet()

@@ -614,12 +614,29 @@ fun TripScreen(
     }
     var origin by rememberSaveable(vehicleId, previous?.id, previous?.endLocation) { mutableStateOf(previous?.endLocation.orEmpty()) }
     var destination by rememberSaveable(vehicleId, previous?.id) { mutableStateOf("") }
-    var start by rememberSaveable(vehicleId, previous?.id, previous?.endOdometer) { mutableStateOf(previous?.endOdometer?.toString().orEmpty()) }
-    var end by remember { mutableStateOf("") }
+    val suggestedStart = previous?.endOdometer ?: selectedVehicle?.odometerMiles
+    var start by rememberSaveable(vehicleId, previous?.id, suggestedStart) {
+        mutableStateOf(suggestedStart?.let { String.format(java.util.Locale.US, "%.3f", it) }.orEmpty())
+    }
+    var end by rememberSaveable(vehicleId, previous?.id) { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
     val startValue = start.trim().toDoubleOrNull()
     val endValue = end.trim().toDoubleOrNull()
+    val estimatedMiles = remember(routePoints) {
+        if (routePoints.size < 2) null else {
+            val segment = FloatArray(1)
+            routePoints.zipWithNext().sumOf { (from, to) ->
+                android.location.Location.distanceBetween(from.lat, from.lon, to.lat, to.lon, segment)
+                segment[0].toDouble()
+            } / 1609.344
+        }
+    }
+    val estimatedEnd = estimatedMiles?.let { miles ->
+        startValue?.takeIf { it.isFinite() && it >= 0 }?.let {
+            String.format(java.util.Locale.US, "%.3f", it + miles)
+        }
+    }
     val validStart = startValue != null && startValue.isFinite() && startValue >= 0
     val validEnd = endValue != null && endValue.isFinite() && endValue >= 0 &&
         (startValue == null || endValue >= startValue)
@@ -738,8 +755,13 @@ fun TripScreen(
                     isError = end.isNotBlank() && !validEnd,
                     supportingText = {
                         if (end.isNotBlank() && !validEnd) Text("Enter a reading at or above the starting mileage.")
+                        else if (estimatedEnd != null) Text("GPS estimate: $estimatedEnd mi")
                     }
                 )
+
+                if (estimatedEnd != null) {
+                    TextButton(onClick = { end = estimatedEnd }) { Text("Use GPS estimate") }
+                }
 
                 OutlinedTextField(
                     value = notes,

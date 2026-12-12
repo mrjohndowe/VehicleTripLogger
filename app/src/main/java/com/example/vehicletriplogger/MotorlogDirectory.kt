@@ -3,7 +3,7 @@ package com.example.vehicletriplogger
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class MotorlogChoice(val id: Int, val label: String)
+data class MotorlogChoice(val id: Int, val label: String, val odometerMiles: Double? = null)
 
 @Serializable
 data class MotorlogDirectory(
