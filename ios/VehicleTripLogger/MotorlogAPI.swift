@@ -47,6 +47,7 @@ struct VehicleLocation: Decodable, Identifiable {
     let longitude: Double
     let speed: Double?
     let travelMode: String?
+    let sampledMs: Int64?
     var id: Int { vehicleId }
 
     var mapURL: URL? {
@@ -65,6 +66,27 @@ struct TripDraft: Codable {
     var notes = ""
     var points: [GPSPoint] = []
     var maxSpeed: Double?
+}
+
+struct LiveZoneState: Decodable {
+    struct Zone: Decodable, Identifiable {
+        let id: Int
+        let name: String
+        let radiusM: Int
+    }
+
+    struct Entry: Decodable, Identifiable {
+        let id: Int
+        let zoneName: String
+        let driverName: String
+        let vehicleName: String
+
+        var message: String { "\(driverName) entered \(zoneName) (\(vehicleName))." }
+    }
+
+    let canCreate: Bool
+    let zones: [Zone]
+    let entries: [Entry]
 }
 
 struct MotorlogError: LocalizedError {
@@ -156,6 +178,27 @@ struct MotorlogAPI {
         let key = SHA256.hash(data: Data(draft.id.uuidString.utf8) + body).map { String(format: "%02x", $0) }.joined()
         struct Response: Decodable { let ok: Bool }
         let _: Response = try await request("save", body: body, key: key)
+    }
+
+    func liveZones() async throws -> LiveZoneState { try await request("live-zones") }
+
+    func createZone(name: String, location: VehicleLocation, radius: Int) async throws {
+        let data: [String: Any] = [
+            "name": name, "latitude": location.latitude, "longitude": location.longitude, "radius_m": radius
+        ]
+        struct Response: Decodable { let ok: Bool }
+        let _: Response = try await request("live-zones", body: JSONSerialization.data(withJSONObject: data))
+    }
+
+    func liveMap(vehicleId: Int, orientation: String, rotation: Int) async throws -> String {
+        struct Response: Decodable { let html: String }
+        let response: Response = try await request("live-map", query: [
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "vehicle_id", value: String(vehicleId)),
+            URLQueryItem(name: "orientation", value: orientation),
+            URLQueryItem(name: "rotation", value: String(rotation))
+        ])
+        return response.html
     }
 
     func tripURL(_ id: Int) -> URL? {

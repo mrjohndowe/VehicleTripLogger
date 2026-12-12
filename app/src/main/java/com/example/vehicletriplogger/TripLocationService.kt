@@ -148,6 +148,24 @@ internal object TripRouteDraft {
 }
 
 class TripLocationService : Service(), LocationListener {
+    companion object {
+        private const val TRACKING_SETTINGS = "continuous_location"
+
+        fun resumeBackgroundSharing(context: Context) {
+            if (TripRouteDraft.trackingVehicle != null ||
+                (!hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) &&
+                    !hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION))) return
+            val settings = context.getSharedPreferences(TRACKING_SETTINGS, Context.MODE_PRIVATE)
+            val vehicle = settings.getInt("vehicle", 0)
+            if (vehicle <= 0 || settings.getString("site", null) != motorlogSite(Store(context).motorlogAddress)) return
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, TripLocationService::class.java)
+                    .setAction("track").putExtra("live_vehicle_id", vehicle))
+            } catch (_: RuntimeException) {
+                TripRouteDraft.error = "Could not resume background sharing. Turn it on again from Trips."
+            }
+        }
+    }
     private val sharingScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var liveClient: MotorlogClient? = null
     private var liveVehicleId = 0
@@ -176,7 +194,7 @@ class TripLocationService : Service(), LocationListener {
     private var tripSharingVehicle = 0
     private var trackingVehicle = 0
     private var listening = false
-    private val trackingSettings get() = getSharedPreferences("continuous_location", MODE_PRIVATE)
+    private val trackingSettings get() = getSharedPreferences(TRACKING_SETTINGS, MODE_PRIVATE)
 
     private val manager get() = getSystemService(LocationManager::class.java)
 
@@ -191,6 +209,7 @@ class TripLocationService : Service(), LocationListener {
         if (shuttingDown) return START_NOT_STICKY
         TripRouteDraft.load(this)
         val continuous = intent == null || intent.action == "track"
+        if (intent?.action == "track" && trackingVehicle > 0) return restartMode()
         if (continuous) {
             trackingVehicle = intent?.getIntExtra("live_vehicle_id", 0)
                 ?: trackingSettings.getInt("vehicle", 0)
@@ -259,7 +278,6 @@ class TripLocationService : Service(), LocationListener {
             TripRouteDraft.error = null
         } catch (failure: RuntimeException) {
             TripRouteDraft.error = failure.message ?: "Could not start location recording."
-            trackingSettings.edit().remove("vehicle").apply()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -326,6 +344,14 @@ class TripLocationService : Service(), LocationListener {
                         client.shareLocation(vehicle, point, speed, bearing, declination, mode)
                     }
                     if (accepted) lastSharedSample = point.time
+                    try {
+                        val zones = runInterruptible(Dispatchers.IO) { client.liveZones() }
+                        publishZoneAlerts(this@TripLocationService, client.mapBaseUrl.removeSuffix("/"), zones)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Live sharing also works with servers that predate zones.
+                    }
                     TripRouteDraft.liveStatus = speed?.let { "Sharing live · ${formatTripSpeed(it)}" } ?: "Sharing live · Speed unavailable"
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled

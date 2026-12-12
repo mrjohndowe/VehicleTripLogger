@@ -98,11 +98,46 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
                 'bearing'=>$bearing,'declination'=>$declination,'travel_mode'=>$mode,'sampled_ms'=>$sample,'received_at'=>now_iso()];
             if ($old) statement($db,'DELETE FROM vehicle_live WHERE vehicle_id=?',[$id]);
             insert_row($db,'vehicle_live',['vehicle_id'=>$id,...$fields]);
+            save_live_zone_entries($db,$old,(int)$actor['id'],$id,$latitude,$longitude,$sample);
             $published=true;
         }
         $db->commit();
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
     return ['message'=>'Location received.','published'=>$published];
+}
+
+function create_live_zone(PDO $db, array $actor, array $data): array {
+    require_admin($actor);
+    $name=trim(is_string($data['name'] ?? null) ? $data['name'] : '');
+    if ($name==='' || strlen($name)>100) fail('Enter a zone name of up to 100 bytes.');
+    $latitude=live_number($data['latitude'] ?? null,-90,90,'Latitude');
+    $longitude=live_number($data['longitude'] ?? null,-180,180,'Longitude');
+    $radius=integer_field($data['radius_m'] ?? null,'Zone radius',50,5000);
+    $id=insert_row($db,'live_zones',['name'=>$name,'latitude'=>$latitude,'longitude'=>$longitude,'radius_m'=>$radius]);
+    return ['id'=>$id,'name'=>$name];
+}
+
+function live_zone_distance(float $lat, float $lon, array $zone): float {
+    $from=deg2rad($lat);
+    $to=deg2rad((float)$zone['latitude']);
+    $delta=deg2rad((float)$zone['longitude']-$lon);
+    $arc=sin(($to-$from)/2)**2+cos($from)*cos($to)*sin($delta/2)**2;
+    return 12_742_000*asin(min(1,sqrt(max(0,$arc))));
+}
+
+function save_live_zone_entries(PDO $db, ?array $previous, int $userId, int $vehicleId, float $lat, float $lon, int $sample): void {
+    if (!$previous || (int)$previous['user_id']!==$userId || $sample-(int)$previous['sampled_ms']>45_000) return;
+    foreach (rows($db,'SELECT * FROM live_zones ORDER BY id') as $zone) {
+        $radius=(int)$zone['radius_m'];
+        if (live_zone_distance($lat,$lon,$zone)>$radius ||
+            live_zone_distance((float)$previous['latitude'],(float)$previous['longitude'],$zone)<=$radius) continue;
+        $driver=require_row($db,'users',$userId,'Account');
+        $vehicle=require_row($db,'vehicles',$vehicleId,'Vehicle');
+        insert_row($db,'live_zone_entries',[
+            'zone_name'=>$zone['name'], 'driver_name'=>$driver['display_name'],
+            'vehicle_name'=>vehicle_name($vehicle), 'entered_at'=>now_iso(),
+        ]);
+    }
 }
 
 function live_course(float $fromLat, float $fromLon, float $toLat, float $toLon): ?float {

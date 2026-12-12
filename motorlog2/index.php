@@ -80,6 +80,10 @@ try {
         $actor=request_actor($db,true); [$data]=payload();
         send_json(['ok'=>true,...save_live_vehicle($db,$actor,$data)]);
     }
+    if ($method==='POST' && $route==='live-zones') {
+        $actor=request_actor($db,true); [$data]=payload();
+        send_json(['ok'=>true,'zone'=>create_live_zone($db,$actor,$data)]);
+    }
     if ($method==='POST' && $route==='live-stop') {
         $actor=request_actor($db,true); [$data]=payload();
         $vehicle=id_field($data['vehicle_id'] ?? null,'Vehicle');
@@ -105,11 +109,18 @@ try {
                 $locations=array_values(array_filter($locations,static fn($row)=>in_array((int)$row['vehicle_id'],$assigned,true)));
             }
             send_json(['ok'=>true,'locations'=>$locations]);
+        case 'live-zones':
+            send_json(['ok'=>true,'can_create'=>is_admin($actor),
+                'zones'=>rows($db,'SELECT id,name,latitude,longitude,radius_m FROM live_zones ORDER BY name,id'),
+                'entries'=>rows($db,'SELECT * FROM live_zone_entries ORDER BY id DESC LIMIT 30')]);
         case 'live-map':
             $vehicle=id_field($_GET['vehicle_id'] ?? null,'Vehicle');
             require_vehicle_access($db,$actor,$vehicle);
             $point=live_vehicles($db,$vehicle)[0] ?? null;
-            header('Content-Type: text/html; charset=utf-8');
+            $mobile=($_GET['format'] ?? null)==='json';
+            header('Cache-Control: private, no-store');
+            if ($mobile) ob_start();
+            else header('Content-Type: text/html; charset=utf-8');
             header('Referrer-Policy: strict-origin-when-cross-origin');
             header("Content-Security-Policy: default-src 'none'; img-src https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'self'");
             echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vehicle location</title><link rel="stylesheet" href="assets/app.css"><body class="live-map-document">';
@@ -138,7 +149,9 @@ try {
                 echo '</div><figcaption>'.trip_map_attribution().'</figcaption></figure>';
             }
             else echo '<p>No recent location.</p>';
-            echo '</body></html>'; exit;
+            echo '</body></html>';
+            if ($mobile) send_json(['ok'=>true,'html'=>ob_get_clean()]);
+            exit;
         case 'state': send_json(['ok'=>true,...workspace_state($db,$actor)]);
         case 'catalog': send_json(['ok'=>true,...catalog_endpoint($_GET)]);
         case 'tokens':

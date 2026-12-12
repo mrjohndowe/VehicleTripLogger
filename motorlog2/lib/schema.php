@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 function tables(PDO $db): array {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -84,6 +84,10 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
             if ($v === 7 && !in_array('travel_mode',sql_columns($db,'vehicle_live'),true)) {
                 $db->exec('ALTER TABLE vehicle_live ADD COLUMN travel_mode VARCHAR(10) NULL');
             }
+            if ($v === 8) {
+                $create('live_zones', "id $id, name VARCHAR(100) NOT NULL, latitude DOUBLE NOT NULL, longitude DOUBLE NOT NULL, radius_m INTEGER NOT NULL");
+                $create('live_zone_entries', "id $id, zone_name VARCHAR(100) NOT NULL, driver_name VARCHAR(120) NOT NULL, vehicle_name VARCHAR(320) NOT NULL, entered_at VARCHAR(30) NOT NULL");
+            }
             $stmt = $db->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
             $stmt->execute([$v, gmdate('Y-m-d\TH:i:s\Z')]);
             if ($sqlite) $db->commit();
@@ -95,5 +99,5 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
 }
 
 function known_install_tables(): array {
-    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live','user_vehicles'];
+    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live','user_vehicles','live_zones','live_zone_entries'];
 }

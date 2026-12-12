@@ -38,6 +38,21 @@ internal class MotorlogClient(address: String, private val token: String) {
 
     fun liveLocations(): JSONArray = request("live").getJSONArray("locations")
 
+    fun liveZones(): JSONObject = request("live-zones")
+
+    fun createZone(name: String, latitude: Double, longitude: Double, radius: Int) {
+        val data = JSONObject().put("name", name).put("latitude", latitude)
+            .put("longitude", longitude).put("radius_m", radius)
+        request("live-zones", data.toString())
+    }
+
+    val mapBaseUrl: String get() = base.toString().trimEnd('/').removeSuffix("/index.php") + "/"
+
+    fun liveMap(vehicleId: Int, orientation: String, rotation: Int): String {
+        return request("live-map", query = "&format=json&vehicle_id=$vehicleId&orientation=$orientation&rotation=$rotation")
+            .getString("html")
+    }
+
     fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?, bearing: Double?, declination: Double, travelMode: String?): Boolean {
         val data = JSONObject().put("vehicle_id", vehicleId).put("latitude", point.lat)
             .put("longitude", point.lon).put("sampled_ms", point.time).put("speed", speed ?: JSONObject.NULL)

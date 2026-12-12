@@ -1,11 +1,14 @@
 import CoreLocation
 import CoreMotion
 import SwiftUI
+import WebKit
+import UserNotifications
 
 @main
 @MainActor
 struct VehicleTripLoggerApp: App {
     @StateObject private var model = LoggerModel()
+    @UIApplicationDelegateAdaptor(ZoneNotificationDelegate.self) private var notifications
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +17,19 @@ struct VehicleTripLoggerApp: App {
                 .preferredColorScheme(.dark)
                 .task { if !model.token.isEmpty { await model.connect() } }
         }
+    }
+}
+
+private final class ZoneNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 }
 
@@ -32,6 +48,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var stopFeedback = ""
     @Published var busy = false
     @Published var locations: [VehicleLocation] = []
+    @Published private(set) var zones: LiveZoneState?
     @Published var liveStatus = ""
     @Published var appUpdate: MobileUpdate?
     @Published var appInstallURL: URL?
@@ -117,6 +134,14 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             UserDefaults.standard.set(address, forKey: "motorlog.site")
             api = client
             workspace = state
+            zones = nil
+            let preferences = UserDefaults.standard
+            let savedVehicle = preferences.integer(forKey: "live.vehicle")
+            if preferences.string(forKey: "live.site") == address, state.liveTracking == true,
+               state.vehicles.contains(where: { $0.id == savedVehicle }),
+               [.authorizedAlways, .authorizedWhenInUse].contains(gps.authorizationStatus) {
+                startBackgroundSharing(vehicle: savedVehicle)
+            }
             if draft.date.isEmpty { draft.date = state.today }
             if state.vehicles.count == 1 && draft.vehicleId == nil { chooseVehicle(state.vehicles[0].id) }
             status = "Connected as \(state.actor.displayName)."
@@ -135,6 +160,8 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard !recording, !stopping else { return }
         if let id = backgroundVehicle {
             backgroundVehicle = nil
+            UserDefaults.standard.removeObject(forKey: "live.vehicle")
+            UserDefaults.standard.removeObject(forKey: "live.site")
             gps.stopUpdatingLocation()
             finishSharing(vehicle: id)
             status = "Background sharing is off."
@@ -146,7 +173,13 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             status = "Allow location access in iOS Settings to share in the background."
             return
         }
-        backgroundVehicle = id
+        UserDefaults.standard.set(id, forKey: "live.vehicle")
+        UserDefaults.standard.set(address, forKey: "live.site")
+        startBackgroundSharing(vehicle: id)
+    }
+
+    private func startBackgroundSharing(vehicle: Int) {
+        backgroundVehicle = vehicle
         startMotionDetection()
         lastShareAttempt = nil
         status = "Waiting for GPS to share in the background."
@@ -289,6 +322,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 if try await client.share(vehicleId: id, point: point, speed: speed, bearing: bearing, travelMode: travelMode) {
                     lastShared = point
                 }
+                await refreshZones(using: client)
                 if recording { status = "Recording and sharing live location." }
                 else if backgroundVehicle != nil { status = "Sharing location in the background." }
             } catch {
@@ -325,6 +359,26 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         chooseVehicle(vehicle)
     }
 
+    func refreshZones(using client: MotorlogAPI) async {
+        guard let state = try? await client.liveZones(), !Task.isCancelled,
+              api?.site == client.site else { return }
+        zones = state
+        let preferences = UserDefaults.standard
+        let key = "zone.last.\(client.site.absoluteString)"
+        let newest = state.entries.first?.id ?? 0
+        let previous = preferences.object(forKey: key) as? Int ?? newest
+        preferences.set(max(previous, newest), forKey: key)
+        for entry in state.entries.reversed() where entry.id > previous {
+            let content = UNMutableNotificationContent()
+            content.title = "Zone entry"
+            content.body = entry.message
+            content.sound = .default
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "\(client.site.absoluteString)#zone-\(entry.id)", content: content, trigger: nil)
+            )
+        }
+    }
+
     func refreshLive() async {
         guard let api else { return }
         do {
@@ -355,6 +409,13 @@ private struct LoggerScreen: View {
     @ObservedObject var model: LoggerModel
     @State private var tab = 0
     @State private var confirmDiscard = false
+    @State private var liveVehicle: Int?
+    @State private var orientation = "true"
+    @State private var rotation = 0
+    @State private var zoneName = ""
+    @State private var zoneRadius = "150"
+    @State private var zoneMessage = ""
+    @State private var savingZone = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -364,6 +425,13 @@ private struct LoggerScreen: View {
                 .tabItem { Label("Live", systemImage: "location") }.tag(1)
             NavigationStack { connection }
                 .tabItem { Label("Settings", systemImage: "gear") }.tag(2)
+        }
+        .task(id: model.api?.site) {
+            guard let api = model.api else { return }
+            while !Task.isCancelled {
+                await model.refreshZones(using: api)
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
         .overlay(alignment: .top) {
             if let update = model.appUpdate, let url = update.url {
@@ -452,10 +520,52 @@ private struct LoggerScreen: View {
     }
 
     private var liveView: some View {
-        List {
+        let location = model.locations.first(where: { $0.vehicleId == liveVehicle }) ?? model.locations.first
+        return List {
             if model.api == nil { Text("Connect to Motorlog to view live locations.") }
             if !model.liveStatus.isEmpty { Text(model.liveStatus) }
-            ForEach(model.locations) { location in
+            if let state = model.zones {
+                Section("Zone alerts") {
+                    Button("Enable zone notifications") {
+                        Task {
+                            do {
+                                let allowed = try await UNUserNotificationCenter.current()
+                                    .requestAuthorization(options: [.alert, .sound])
+                                zoneMessage = allowed ? "Zone notifications are on." : "Allow notifications in iOS Settings."
+                            } catch {
+                                zoneMessage = error.localizedDescription
+                            }
+                        }
+                    }
+                    ForEach(state.entries.prefix(5)) { Text($0.message) }
+                    if !zoneMessage.isEmpty { Text(zoneMessage) }
+                }
+                if !state.zones.isEmpty {
+                    Section("Zones") {
+                        ForEach(state.zones) { Text("\($0.name) · \($0.radiusM) m") }
+                    }
+                }
+            }
+            if let location, let api = model.api {
+                Picker("Vehicle", selection: Binding(
+                    get: { location.vehicleId }, set: { liveVehicle = $0 }
+                )) {
+                    ForEach(model.locations) { item in
+                        Text(model.workspace?.vehicles.first(where: { $0.id == item.vehicleId })?.name ?? "Vehicle #\(item.vehicleId)")
+                            .tag(item.vehicleId)
+                    }
+                }
+                Picker("Map orientation", selection: $orientation) {
+                    Text("True north up").tag("true")
+                    Text("Magnetic north up").tag("magnetic")
+                    Text("Heading up").tag("heading")
+                    Text("Manual rotation").tag("manual")
+                }
+                if orientation == "manual" {
+                    Stepper("Rotation: \(rotation)°", value: $rotation, in: 0...355, step: 5)
+                }
+                MotorlogLiveMap(api: api, location: location, orientation: orientation, rotation: rotation)
+                    .id(location.vehicleId)
                 let km = model.workspace?.settings.unit == "km"
                 let speed = location.speed.map { ($0 * (km ? 3.6 : 2.236936)).formatted(.number.precision(.fractionLength(1))) }
                 VStack(alignment: .leading) {
@@ -464,6 +574,27 @@ private struct LoggerScreen: View {
                         .font(.headline)
                     Text(speed.map { "\($0) \(km ? "km/h" : "mph")" } ?? "Speed unavailable")
                     if let url = location.mapURL { Link("Open in Apple Maps", destination: url) }
+                }
+                if model.zones?.canCreate == true {
+                    Section("Create a zone around this location") {
+                        TextField("Zone name", text: $zoneName)
+                        TextField("Radius (50–5,000 m)", text: $zoneRadius).keyboardType(.numberPad)
+                        Button("Create zone") {
+                            guard let radius = Int(zoneRadius), (50...5000).contains(radius) else { return }
+                            let name = zoneName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            savingZone = true
+                            Task {
+                                defer { savingZone = false }
+                                do {
+                                    try await api.createZone(name: name, location: location, radius: radius)
+                                    zoneName = ""
+                                    zoneMessage = "Zone created."
+                                    await model.refreshZones(using: api)
+                                } catch { zoneMessage = error.localizedDescription }
+                            }
+                        }.disabled(savingZone || zoneName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                   !(50...5000).contains(Int(zoneRadius) ?? 0))
+                    }
                 }
             }
         }
@@ -501,5 +632,64 @@ private extension URL {
         var components = URLComponents(url: self, resolvingAgainstBaseURL: false)
         components?.fragment = fragment
         return components?.url ?? self
+    }
+}
+
+private struct MotorlogLiveMap: View {
+    let api: MotorlogAPI
+    let location: VehicleLocation
+    let orientation: String
+    let rotation: Int
+    @State private var html: String?
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let error { Text(error) }
+            else if let html {
+                LiveMapWebView(html: html, baseURL: api.site.appendingPathComponent("", isDirectory: true))
+                    .frame(height: 340)
+            } else { ProgressView("Loading map") }
+        }
+        .task(id: "\(location.sampledMs ?? 0)-\(orientation)-\(rotation)") {
+            error = nil
+            do {
+                let document = try await api.liveMap(vehicleId: location.vehicleId, orientation: orientation, rotation: rotation)
+                if !Task.isCancelled { html = document }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+private struct LiveMapWebView: UIViewRepresentable {
+    let html: String
+    let baseURL: URL
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var html: String?
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.navigationType == .other ? .allow : .cancel)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.scrollView.isScrollEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        guard context.coordinator.html != html else { return }
+        context.coordinator.html = html
+        view.loadHTMLString(html, baseURL: baseURL)
     }
 }

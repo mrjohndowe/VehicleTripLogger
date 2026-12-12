@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Save
@@ -334,8 +335,26 @@ fun VehicleTripLoggerApp() {
     val context = LocalContext.current
     val store = remember { Store(context) }
     AndroidAppUpdatePrompt(store)
+    LaunchedEffect(context) { TripLocationService.resumeBackgroundSharing(context) }
 
     var tab by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(tab, store.motorlogAddress, store.motorlogToken()) {
+        if (tab == 5) return@LaunchedEffect
+        val address = store.motorlogAddress
+        val client = runCatching { MotorlogClient(address, store.motorlogToken()) }.getOrNull()
+            ?: return@LaunchedEffect
+        while (true) {
+            try {
+                val zones = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.liveZones() }
+                publishZoneAlerts(context, client.mapBaseUrl.removeSuffix("/"), zones)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Retry when the workspace is reachable.
+            }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
     var directory by remember { mutableStateOf(store.motorlogDirectory()) }
     var sentLogs by remember { mutableStateOf(store.sentLogs()) }
     var skippedLogs by remember { mutableStateOf(store.skippedLogs()) }
@@ -424,6 +443,13 @@ fun VehicleTripLoggerApp() {
                         onClick = { tab = 4 },
                         icon = { Icon(Icons.Default.LocalGasStation, null) },
                         label = { Text("Fuel") }
+                    )
+
+                    NavigationBarItem(
+                        selected = tab == 5,
+                        onClick = { tab = 5 },
+                        icon = { Icon(Icons.Default.LocationOn, null) },
+                        label = { Text("Live") }
                     )
 
                     NavigationBarItem(
@@ -537,6 +563,8 @@ fun VehicleTripLoggerApp() {
                         },
                         modifier = Modifier.padding(pad)
                     )
+
+                    5 -> LiveLocations(store.motorlogAddress, store.motorlogToken(), directory, Modifier.padding(pad))
 
                     3 -> MotorlogSettings(
                         theme = theme,

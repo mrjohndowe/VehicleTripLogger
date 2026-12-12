@@ -83,6 +83,16 @@ yes_fault(fn()=>save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.
 ob_start();
 trip_route_map([['lat'=>38.2,'lon'=>-104.6]],true,0,null,'walking');
 ensure(str_contains(ob_get_clean(),'aria-label="On foot"'),'Live map omitted the person marker');
+yes_fault(fn()=>create_live_zone($db,$limited,['name'=>'Depot','latitude'=>38.3,'longitude'=>-104.6,'radius_m'=>200]));
+create_live_zone($db,$admin,['name'=>'Depot','latitude'=>38.3,'longitude'=>-104.6,'radius_m'=>200]);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-104.6,'sampled_ms'=>$sample+3]);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3001,'longitude'=>-104.6,'sampled_ms'=>$sample+4]);
+ensure((int)val($db,'SELECT COUNT(*) FROM live_zone_entries')===1,'Zone entry missing or repeated while inside');
+$entry=one($db,'SELECT * FROM live_zone_entries');
+ensure($entry['zone_name']==='Depot' && $entry['driver_name']==='Limited User','Zone entry did not identify the publisher and zone');
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'sampled_ms'=>$sample+5]);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-104.6,'sampled_ms'=>$sample+6]);
+ensure((int)val($db,'SELECT COUNT(*) FROM live_zone_entries')===2,'Zone did not trigger again after exit');
 statement($db,'UPDATE vehicle_live SET sampled_ms=?',[$sample-46_000]);
 ensure(live_vehicles($db)===[],'Expired sample is still visible');
 $apk=['tag_name'=>'v1.1.9','published_at'=>'2026-12-06','draft'=>false,'prerelease'=>false,
