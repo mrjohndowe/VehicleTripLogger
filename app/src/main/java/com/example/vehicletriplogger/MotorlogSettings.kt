@@ -437,8 +437,10 @@ internal fun LiveLocations(address: String, token: String, directory: MotorlogDi
                 Slider(value = angle, onValueChange = { angle = it },
                     onValueChangeFinished = { rotation = angle.toInt() }, valueRange = 0f..359f)
             }
-            if (mapError != null) Text(checkNotNull(mapError))
-            else if (html == null) Text("Loading map…")
+            val mapDocument = html
+            val mapFailure = mapError
+            if (mapFailure != null) Text(mapFailure)
+            else if (mapDocument == null) Text("Loading map…")
             else {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxWidth().height(340.dp),
@@ -454,9 +456,9 @@ internal fun LiveLocations(address: String, token: String, directory: MotorlogDi
                         }
                     },
                     update = { view ->
-                        if (view.tag != html) {
-                            view.tag = html
-                            view.loadDataWithBaseURL(client.mapBaseUrl, html, "text/html", "UTF-8", null)
+                        if (view.tag != mapDocument) {
+                            view.tag = mapDocument
+                            view.loadDataWithBaseURL(client.mapBaseUrl, mapDocument, "text/html", "UTF-8", null)
                         }
                     },
                     onRelease = { it.destroy() }
