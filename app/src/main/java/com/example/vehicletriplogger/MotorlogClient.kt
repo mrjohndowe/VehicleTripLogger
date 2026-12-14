@@ -49,8 +49,17 @@ internal class MotorlogClient(address: String, private val token: String) {
     val mapBaseUrl: String get() = base.toString().trimEnd('/').removeSuffix("/index.php") + "/"
 
     fun liveMap(vehicleId: Int, orientation: String, rotation: Int): String {
-        return request("live-map", query = "&format=json&vehicle_id=$vehicleId&orientation=$orientation&rotation=$rotation")
-            .getString("html")
+        val response = requestResponse(
+            "live-map",
+            query = "&format=json&vehicle_id=$vehicleId&orientation=$orientation&rotation=$rotation",
+            accept = "application/json, text/html;q=0.9"
+        )
+        if (response.status in 200..299 && response.contentType.equals("text/html", ignoreCase = true) &&
+            response.body.trimStart().startsWith("<!doctype html>", ignoreCase = true) &&
+            """<body class="live-map-document">""" in response.body) {
+            return response.body
+        }
+        return response.json("live-map").getString("html")
     }
 
     fun shareLocation(vehicleId: Int, point: TripPoint, speed: Double?, bearing: Double?, declination: Double, travelMode: String?): Boolean {
@@ -212,6 +221,27 @@ internal class MotorlogClient(address: String, private val token: String) {
     }
 
     private fun request(route: String, body: String? = null, key: String? = null, query: String = ""): JSONObject {
+        return requestResponse(route, body, key, query).json(route)
+    }
+
+    private data class MotorlogResponse(val status: Int, val contentType: String?, val body: String) {
+        fun json(route: String): JSONObject {
+            val json = runCatching { JSONObject(body) }.getOrNull()
+                ?: error("Motorlog returned an unexpected response for $route (HTTP $status). Check that the site URL points to the Motorlog installation and allows app API requests.")
+            check(status in 200..299 && json.optBoolean("ok")) {
+                json.optString("message", "Motorlog returned HTTP $status.")
+            }
+            return json
+        }
+    }
+
+    private fun requestResponse(
+        route: String,
+        body: String? = null,
+        key: String? = null,
+        query: String = "",
+        accept: String = "application/json"
+    ): MotorlogResponse {
         val path = base.path.trimEnd('/').let { if (it.endsWith("/index.php")) it else "$it/index.php" }
         val endpoint = URI(base.scheme, null, base.host, base.port, path, "r=$route$query", null)
         val connection = endpoint.toURL().openConnection() as HttpURLConnection
@@ -219,7 +249,7 @@ internal class MotorlogClient(address: String, private val token: String) {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
             connection.readTimeout = 25_000
-            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Accept", accept)
             connection.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 connection.requestMethod = "POST"
@@ -231,12 +261,7 @@ internal class MotorlogClient(address: String, private val token: String) {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            val json = runCatching { JSONObject(response) }.getOrNull()
-                ?: error("Motorlog did not return JSON (HTTP $status). Check the site address.")
-            check(status in 200..299 && json.optBoolean("ok")) {
-                json.optString("message", "Motorlog returned HTTP $status.")
-            }
-            return json
+            return MotorlogResponse(status, connection.contentType?.substringBefore(';')?.trim(), response)
         } finally {
             connection.disconnect()
         }

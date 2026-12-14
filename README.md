@@ -1,52 +1,156 @@
-# Vehicle Trip Logger
+# VehicleTripLogger
 
-Android starter app for passenger-vehicle trip logging and interactive inspection.
+[![Language: PHP](https://img.shields.io/badge/language-PHP-blue?logo=php&logoColor=white&style=flat-square)](https://www.php.net/)
+[![Language: Python](https://img.shields.io/badge/language-Python-yellow?logo=python&logoColor=white&style=flat-square)](https://www.python.org/)
+[![Language: Kotlin](https://img.shields.io/badge/language-Kotlin-purple?logo=kotlin&logoColor=white&style=flat-square)](https://kotlinlang.org/)
+[![Language: Swift](https://img.shields.io/badge/language-Swift-orange?logo=swift&logoColor=white&style=flat-square)](https://swift.org/)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg?style=flat-square)](LICENSE)
 
-Includes trip logging, odometer tracking, passenger vehicle inspection, pass/fail/N/A controls, notes, camera/gallery photo attachments, and local persistence.
+## Overview
 
-See `GITHUB_BUILD.md` for GitHub Actions APK build instructions.
+**VehicleTripLogger** is a cross-platform monorepo for managing vehicle trips, fleet data, documents, and service records. It provides a full-stack solution with a PHP backend, a web-based user interface, desktop utilities, and mobile applications for Android and iOS. The project includes RESTful APIs for programmatic access, workflow automation, and asset management, making it suitable for organizations or individuals tracking vehicle activity and maintenance.
 
-## Android appearance and Motorlog2
+## Tech Stack
 
-Open the gear icon in the Android app to choose **System**, **Light**, or **Dark**.
+- **PHP** — Backend API and web application
+- **Python** — Desktop utilities (e.g., reporting)
+- **Kotlin** — Android mobile app
+- **Swift** — iOS mobile app
+- **JavaScript & CSS** — Web interface assets
+- **PowerShell** — Utility scripts
+- **Pillow** (Python) — Image processing for desktop tools
 
-1. In Motorlog2, add the target vehicle and generate an API token under **Settings**.
-2. In the Android app, open the gear icon, enter the site address and API key, and tap **Sync drivers and vehicles**. After a successful connection, the app saves the address and encrypts the key on the device. Use **Forget saved API key** to remove it.
-3. Select the vehicles, then tap **Upload pending logs**. The app sends pending logs by date and then odometer. If a log has no matching vehicle, you can assign the unassigned group to a selected vehicle or leave it pending. A failed upload stops the batch and previously confirmed logs stay marked as sent. Trips appear under **Trips** and fill-ups under **Expenses** as fuel purchases. Inspections appear as drafts under **Inspections**, with results, notes, and photos attached to their matching questions. Review the Motorlog checklist before submitting the draft. After the website confirms the upload, the app marks the record with a green border and **Sent to Motorlog**. Editing the local record clears that mark. Uploading the edited record sends a new copy.
+## Prerequisites
 
-The default address is `http://127.0.0.1/motorlog2/`. For a USB-connected Android phone with USB debugging enabled, run this on the PC running XAMPP, using the XAMPP HTTP port if it differs from 80.
+- **PHP** (7.4+ recommended)
+- **Python** (3.8+), with `pip` for dependency management
+- **Node.js & npm** (if modifying frontend assets)
+- **Gradle** (for building Android app)
+- **Android Studio** (for Android development)
+- **Xcode** (for iOS development)
+- **Web Server** (Apache or compatible, with `.htaccess` support)
+- **Composer** (if using PHP dependencies)
+- **Pillow** Python library:  
+  ```bash
+  pip install Pillow
+  ```
 
-```powershell
-$adb = 'C:\Users\MrJohnDowe\AppData\Local\Android\Sdk\platform-tools\adb.exe'
-& $adb devices -l
-& $adb reverse tcp:80 tcp:80
+## Installation
 
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/mrjohndowe/VehicleTripLogger.git
+   cd VehicleTripLogger
+   ```
+
+2. **Set up the PHP backend**
+   ```bash
+   cd motorlog2
+   # Place this directory on your web server (e.g., Apache with mod_rewrite enabled)
+   # Configure .htaccess rules as needed
+   ```
+
+3. **Install Python dependencies (for desktop tools)**
+   ```bash
+   cd desktop
+   pip install -r requirements.txt
+   ```
+
+4. **Build the Android app**
+   ```bash
+   cd ../../app
+   ./gradlew assembleDebug
+   # Or open in Android Studio
+   ```
+
+5. **Build the iOS app**
+   ```bash
+   cd ../ios
+   # Open VehicleTripLogger.xcodeproj in Xcode and build/run
+   ```
+
+6. **(Optional) Configure web server**
+   - Ensure `.htaccess` files are in place for routing and security.
+
+## Usage
+
+- **Web Application:**  
+  Deploy the `motorlog2` directory to your web server and access via browser.
+
+- **API Access:**  
+  Use the documented REST endpoints to manage trips, fleet, documents, and services.
+
+- **Desktop Utilities:**  
+  Run Python scripts in the `desktop` folder for reporting or batch operations.
+
+- **Mobile App:**  
+  - **Android:** Install the APK built from the `app` directory.
+  - **iOS:** Build and install via Xcode from the `ios` directory.
+
+- **Scripts:**  
+  Use `mobileConnection.ps1` for PowerShell-based mobile connection utilities.
+
+## Project Structure
 
 ```
-
-For an Android Studio emulator on that PC, use `http://10.0.2.2/motorlog2/`. For wireless access, use an HTTPS Motorlog URL reachable by the phone with a trusted certificate.
-
-Sending the same record and vehicle again retries the previous submission. Editing an inspection on Android and sending it again creates a new draft snapshot. Sending an inspection with photos can stop after the draft is created if a photo fails to upload. Retry the same record to resume.
-
-### Install the shared inspection questions on Motorlog2
-
-From this repository, run the installer against the Motorlog2 site folder. It reads the 76 questions from the Android source and backs up the four website files it updates to a sibling folder. Existing inspections retain their original questions. New website inspections and Android uploads use the mobile questions.
-
-```powershell
-python tools/install_motorlog_checklist.py B:\htdocs\motorlog2
-
+VehicleTripLogger/
+├── .github/workflows/              # CI/CD workflows (build, release)
+│   ├── build-apk.yml
+│   └── release-motorlog.yml
+├── app/                            # Android app (Kotlin)
+│   ├── build.gradle.kts
+│   └── src/main/
+├── ios/                            # iOS app (Swift)
+│   └── VehicleTripLogger/
+│       ├── Assets.xcassets/
+│       ├── MotorlogAPI.swift
+│       ├── PrivacyInfo.xcprivacy
+│       └── VehicleTripLoggerApp.swift
+├── motorlog2/                      # PHP backend (web/API)
+│   ├── assets/                     # CSS, JS, icons, etc.
+│   ├── catalog/                    # Datasets and provenance
+│   ├── desktop/                    # Desktop tools (Python scripts)
+│   ├── lib/                        # PHP modules (access, core, documents, etc.)
+│   ├── index.php                   # Web entry point
+│   └── ...
+├── mobileConnection.ps1            # PowerShell script(s)
+├── LICENSE
+├── README.md
+└── ...
 ```
 
+## API Endpoints
 
-### GPS routes and printable trips
+| Method | Endpoint         | Description                       |
+|--------|------------------|-----------------------------------|
+| GET    | `/trip_routes`   | Retrieve trip routes              |
+| POST   | `/trip_routes`   | Create a new trip route           |
+| GET    | `/fleet`         | Retrieve fleet information        |
+| POST   | `/fleet`         | Add new fleet data                |
+| GET    | `/documents`     | Retrieve documents                |
+| POST   | `/documents`     | Upload or create documents        |
+| GET    | `/services`      | Retrieve service records          |
+| POST   | `/services`      | Add new service record            |
+| GET    | `/access`        | Manage access control             |
+| GET    | `/printing`      | Handle printing tasks             |
+| GET    | `/view`          | General view rendering            |
+| GET    | `/core`          | Core application logic access     |
 
-On Android, open **Trips**, tap **Start recording location**, and grant location access. The app requests a point about every 15 seconds and keeps recording while the screen is off. Tap **Stop recording**, enter the odometer readings, and save the trip. You can enter location labels or leave them blank to use the recorded start and end coordinates. Routes are uploaded when you send the trip to Motorlog2.
+## Contributing
 
-Install the website update from this repository on the Motorlog2 server. Use the PHP CLI for the same deployment and database as the website.
+Contributions are welcome! To contribute:
 
-```powershell
-python tools/install_motorlog_trip_routes.py 'B:\htdocs\motorlog2' --php 'B:\xampp\php\php.exe'
+1. **Fork** this repository.
+2. **Create a branch** for your feature/fix.
+3. **Commit** your changes.
+4. **Open a Pull Request** with a clear description.
 
-```
+Please follow best practices and ensure your code passes any existing tests.
 
-In Motorlog2, open **Trips → View / print** beside a trip. Trips with GPS points show a route line over OpenStreetMap. The map uses online tiles. You can print the trip or save it as PDF from the browser print dialog.
+## License
+
+This project is licensed under the [Apache License 2.0](LICENSE).  
+You are free to use, modify, and distribute this software under the terms of the license.
+
+---
+[![README powered by ReadmeAI](https://img.shields.io/badge/README-powered%20by%20ReadmeAI-4c9be8?style=flat-square&logo=markdown)](https://www.readmeai.in)

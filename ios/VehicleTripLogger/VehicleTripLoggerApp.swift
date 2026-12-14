@@ -195,7 +195,9 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             return total + from.distance(from: to)
         }
         let unitMeters = workspace?.settings.unit == "km" ? 1000.0 : 1609.344
-        return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), start + meters / unitMeters)
+        let rounded = (start + meters / unitMeters).rounded(.toNearestOrAwayFromZero)
+        let reading = max(rounded, start.rounded(.up))
+        return String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), reading)
     }
 
     func startRecording() {

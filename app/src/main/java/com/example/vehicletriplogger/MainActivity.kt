@@ -662,7 +662,9 @@ fun TripScreen(
     }
     val estimatedEnd = estimatedMiles?.let { miles ->
         startValue?.takeIf { it.isFinite() && it >= 0 }?.let {
-            String.format(java.util.Locale.US, "%.3f", it + miles)
+            val rounded = kotlin.math.floor(it + miles + 0.5)
+            val reading = maxOf(rounded, kotlin.math.ceil(it))
+            String.format(java.util.Locale.US, "%.0f", reading)
         }
     }
     val validStart = startValue != null && startValue.isFinite() && startValue >= 0
