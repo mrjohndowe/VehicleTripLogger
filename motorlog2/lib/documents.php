@@ -382,11 +382,12 @@ function photo_root(): string {
     return $path;
 }
 function write_photo(PDO $db, array $d): array {
-    $type=choice_field($d['owner_kind'] ?? '', ['vehicle','inspection'],'photo owner');
+    $type=choice_field($d['owner_kind'] ?? '', ['vehicle','inspection','payment'],'photo owner');
     $id=id_field($d['owner_id'] ?? null,'Photo owner');
     $key=text_field($d['item_key'] ?? '', 'Checklist item',40);
     $view='';
     if ($type==='vehicle') { require_row($db,'vehicles',$id,'Vehicle'); $key=''; $view=choice_field($d['view_label'] ?? 'Other',VIEW_TYPES,'photo view'); }
+    elseif ($type==='payment') { require_row($db,'payments',$id,'Payment'); $key=''; }
     else {
         $doc=document_row($db,$id,'inspection');
         if ($doc['status']!=='draft') fail('Completed inspection evidence is locked. Add photos to a correction draft.',409,'document_locked');
@@ -394,13 +395,16 @@ function write_photo(PDO $db, array $d): array {
     }
     $caption=text_field($d['caption'] ?? '', 'Photo caption',220);
     $b64=$d['image'] ?? '';
-    if (!is_string($b64) || strlen($b64)>7_000_000) fail('Choose a JPEG or PNG image no larger than 5 MB.',413,'file_size');
+    $fileHelp=$type==='payment' ? 'Choose a PDF, JPEG, or PNG receipt no larger than 5 MB.' : 'Choose a JPEG or PNG image no larger than 5 MB.';
+    if (!is_string($b64) || strlen($b64)>7_000_000) fail($fileHelp,413,'file_size');
     $bytes=base64_decode($b64,true);
-    if ($bytes===false || strlen($bytes)<20 || strlen($bytes)>5*1024*1024) fail('Choose a JPEG or PNG image no larger than 5 MB.',413,'file_size');
-    $size=@getimagesizefromstring($bytes);
+    if ($bytes===false || strlen($bytes)<20 || strlen($bytes)>5*1024*1024) fail($fileHelp,413,'file_size');
     $mime=(new finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
-    if (!$size || !in_array($mime,['image/jpeg','image/png'],true) || $size['mime']!==$mime || $size[0]*$size[1]>20_000_000) fail('The file is not a valid JPEG or PNG (maximum 20 megapixels).',422,'bad_image');
-    if (function_exists('imagecreatefromstring')) {
+    $isPdf=$type==='payment' && $mime==='application/pdf';
+    if ($isPdf && (!str_starts_with($bytes,'%PDF-') || !str_ends_with(rtrim($bytes),'%%EOF'))) fail('This receipt is not a valid PDF.',422,'bad_pdf');
+    $size=$isPdf ? null : @getimagesizefromstring($bytes);
+    if (!$isPdf && (!$size || !in_array($mime,['image/jpeg','image/png'],true) || $size['mime']!==$mime || $size[0]*$size[1]>20_000_000)) fail($type==='payment' ? 'Choose a valid PDF, JPEG, or PNG receipt (images up to 20 megapixels).' : 'The file is not a valid JPEG or PNG (maximum 20 megapixels).',422,'bad_image');
+    if (!$isPdf && function_exists('imagecreatefromstring')) {
         $pixels=@imagecreatefromstring($bytes);
         if (!$pixels) fail('The image is damaged or unreadable.',422,'bad_image');
         unset($pixels);
@@ -411,12 +415,13 @@ function write_photo(PDO $db, array $d): array {
     $GLOBALS['motorlog_staged_upload']=$path;
     $photo=insert_row($db,'photos',['owner_kind'=>$type,'owner_id'=>$id,'item_key'=>$key,'storage_name'=>$name,'mime'=>$mime,'caption'=>$caption,'view_label'=>$view,'created_at'=>now_iso()]);
     if ($type==='vehicle' && bool_field($d['cover'] ?? false)) update_row($db,'vehicles',$id,['cover_id'=>$photo]);
-    return ['id'=>$photo,'message'=>'Photo uploaded.'];
+    return ['id'=>$photo,'message'=>$type==='payment' ? 'Receipt uploaded.' : 'Photo uploaded.'];
 }
 function photo_file(PDO $db, int $id): array {
     $p=require_row($db,'photos',$id,'Photo');
     if ($p['owner_kind']==='vehicle') require_row($db,'vehicles',(int)$p['owner_id'],'Vehicle');
     elseif ($p['owner_kind']==='inspection') document_row($db,(int)$p['owner_id'],'inspection');
+    elseif ($p['owner_kind']==='payment') require_row($db,'payments',(int)$p['owner_id'],'Payment');
     else fail('Photo was not found.',404,'not_found');
     if (!preg_match('/^[a-f0-9]{56}$/D',$p['storage_name'])) fail('Photo was not found.',404,'not_found');
     $p['path']=photo_root().DIRECTORY_SEPARATOR.$p['storage_name'];

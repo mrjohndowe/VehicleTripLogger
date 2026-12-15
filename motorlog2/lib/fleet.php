@@ -317,7 +317,15 @@ function fleet_state(PDO $db): array {
         }
     } unset($r);
     $payments = rows($db,'SELECT * FROM payments ORDER BY payment_date DESC,id DESC'); $payMap = [];
-    foreach ($payments as $r) { $r['amount'] = money_display((int)$r['amount_minor'], $currency); $payMap[$r['invoice_id']][] = $r; }
+    $receiptMap=[];
+    foreach (rows($db,"SELECT id,owner_id,caption FROM photos WHERE owner_kind='payment' ORDER BY id") as $receipt) {
+        $receiptMap[$receipt['owner_id']][]=$receipt;
+    }
+    foreach ($payments as $r) {
+        $r['amount']=money_display((int)$r['amount_minor'],$currency);
+        $r['receipts']=$receiptMap[$r['id']] ?? [];
+        $payMap[$r['invoice_id']][]=$r;
+    }
     $invoices = rows($db, 'SELECT i.*,m.name AS mechanic_name FROM invoices i JOIN mechanics m ON m.id=i.mechanic_id ORDER BY invoice_date DESC,id DESC');
     $debt = 0;
     foreach ($invoices as &$r) {

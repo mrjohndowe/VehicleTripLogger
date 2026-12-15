@@ -175,6 +175,14 @@ def per_backend(driver, mysql):
                 must_error(lambda:client.save('invoice','pay',pay|{'amount':'401.00'},uuid.uuid4().hex))
                 s=browser.get('state'); assert s['totals']['expenses']=='600.00' and s['totals']['debt']=='400.00' and len(s['invoices'][0]['payments'])==1
                 assert s['invoices'][0]['overdue'] and len(s['expenses'])==1
+                payment=s['invoices'][0]['payments'][0]
+                pdf=b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
+                data={'owner_kind':'payment','owner_id':payment['id'],'caption':'Card receipt','image':base64.b64encode(pdf).decode()}
+                receipt=browser.write('photo','upload',data)
+                assert browser.get('state')['invoices'][0]['payments'][0]['receipts'][0]['id']==receipt['id']
+                assert client.request('image',{'id':receipt['id']},raw=True)==pdf
+                assert Browser(url).request('image',query={'id':receipt['id']},raw=True)[0]==401
+                must_error(lambda:client.save('photo','upload',data|{'owner_id':999999},uuid.uuid4().hex),'not_found')
                 def fuel(data,key=None):return client.save('expense','create',data,key or uuid.uuid4().hex)
                 f={'vehicle_id':vid,'category':'Fuel','price_per_gallon':'3.40','gallons':'5','full_tank':True,'amount':'0.01'}
                 first=fuel(f|{'expense_date':stamp(-8),'odometer':'120300'});part_data=f|{'full_tank':False,'expense_date':stamp(-7),'odometer':'120450'};part=fuel(part_data)

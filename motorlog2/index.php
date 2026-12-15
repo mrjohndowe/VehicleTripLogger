@@ -178,7 +178,13 @@ try {
             if ($pic['owner_kind']!=='inspection') require_admin($actor);
             else require_vehicle_access($db,$actor,document_row($db,(int)$pic['owner_id'],'inspection')['vehicle_id']);
             header('Content-Type: '.$pic['mime']); header('Content-Length: '.filesize($pic['path']));
-            header('Content-Disposition: inline; filename="motorlog-image.'.($pic['mime']==='image/png' ? 'png':'jpg').'"');
+            if ($pic['owner_kind']==='payment') {
+                header('Cache-Control: private, no-store');
+                $extension=match($pic['mime']) { 'application/pdf'=>'pdf', 'image/png'=>'png', default=>'jpg' };
+                header('Content-Disposition: attachment; filename="payment-receipt-'.$pic['id'].'.'.$extension.'"');
+            } else {
+                header('Content-Disposition: inline; filename="motorlog-image.'.($pic['mime']==='image/png' ? 'png':'jpg').'"');
+            }
             readfile($pic['path']); exit;
         case 'print': case 'pdf':
             $type=choice_field($_GET['type'] ?? '',['inspection','sale'],'document type');
