@@ -252,8 +252,8 @@ class Store(private val context: Context) {
             .putString("motorlog_encrypted_key", encrypted).commit()) { "Could not save the Motorlog API key." }
     }
 
-    fun forgetMotorlogToken() {
-        prefs.edit().remove("motorlog_encrypted_key").apply()
+    fun resetMotorlogLogin() {
+        prefs.edit().remove("motorlog_encrypted_key").remove("motorlog_address").apply()
     }
 
     fun motorlogDirectory(): MotorlogDirectory = runCatching {

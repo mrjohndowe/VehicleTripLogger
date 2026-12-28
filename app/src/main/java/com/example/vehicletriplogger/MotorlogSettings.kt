@@ -154,15 +154,18 @@ fun MotorlogSettings(
                     else "Ask your administrator to link an active driver and assign exactly one vehicle."
             }
         }) { Text(if (token.isBlank() || username.isNotBlank()) "Sign in" else "Refresh assignment") }
-        TextButton(enabled = !busy && token.isNotBlank() && !TripRouteDraft.recording &&
+        TextButton(enabled = !busy && !TripRouteDraft.recording &&
             TripRouteDraft.points.isEmpty(), onClick = {
             TripLocationService.endBackgroundSharing(context)
-            store.forgetMotorlogToken()
+            store.resetMotorlogLogin()
             onDirectoryChange(MotorlogDirectory())
+            address = store.motorlogAddress
+            username = ""
+            password = ""
             token = ""
             workspace = null
-            status = "Signed out."
-        }) { Text("Sign out") }
+            status = "Saved login cleared."
+        }) { Text("Reset login info") }
 
         if (skippedLogs.isNotEmpty()) {
             TextButton(enabled = !busy, onClick = onRetrySkipped) {

@@ -135,7 +135,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard let assignment = state.mobileAssignment else {
                 throw MotorlogError("Ask your administrator to link an active driver and assign exactly one vehicle.")
             }
-            let oldSite = UserDefaults.standard.string(forKey: "motorlog.site")
+            let oldSite = UserDefaults.standard.string(forKey: "trip.draftSite") ?? UserDefaults.standard.string(forKey: "motorlog.site")
             if let oldSite, oldSite != client.site.absoluteString,
                !draft.points.isEmpty || !draft.purpose.isEmpty || !draft.end.isEmpty {
                 throw MotorlogError("Save or discard the current trip before changing workspaces.")
@@ -151,6 +151,7 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             password = ""
             address = client.site.absoluteString
             UserDefaults.standard.set(address, forKey: "motorlog.site")
+            UserDefaults.standard.set(address, forKey: "trip.draftSite")
             api = client
             workspace = state
             zones = nil
@@ -172,16 +173,25 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         } catch { status = error.localizedDescription }
     }
 
-    func signOut() {
+    func resetLogin() {
         guard !busy, !recording else { return }
         if backgroundVehicle != nil { toggleBackgroundSharing() }
+        if let savedSite = UserDefaults.standard.string(forKey: "motorlog.site") {
+            UserDefaults.standard.set(savedSite, forKey: "trip.draftSite")
+        }
+        UserDefaults.standard.removeObject(forKey: "motorlog.site")
+        UserDefaults.standard.removeObject(forKey: "live.vehicle")
+        UserDefaults.standard.removeObject(forKey: "live.site")
         TokenStore.clear()
+        address = ""
+        username = ""
+        password = ""
         token = ""
         api = nil
         workspace = nil
         locations = []
         zones = nil
-        status = "Signed out."
+        status = "Saved login cleared."
     }
 
     private func chooseVehicle(_ id: Int?) {
@@ -649,9 +659,8 @@ private struct LoggerScreen: View {
                     if !model.draft.points.isEmpty || !model.draft.purpose.isEmpty || !model.draft.end.isEmpty {
                         Button("Discard previous trip draft", role: .destructive) { confirmDiscardAtSignIn = true }
                     }
-                } else {
-                    Button("Sign out") { model.signOut() }.disabled(model.recording || model.busy)
                 }
+                Button("Reset login info") { model.resetLogin() }.disabled(model.recording || model.busy)
                 if !model.status.isEmpty { Text(model.status) }
             }
             if model.api != nil {
