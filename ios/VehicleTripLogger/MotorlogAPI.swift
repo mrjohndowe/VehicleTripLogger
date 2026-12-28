@@ -276,8 +276,6 @@ enum TokenStore {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func clear() { SecItemDelete(query as CFDictionary) }
-
     static func save(_ token: String) throws {
         let data = Data(token.utf8)
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
