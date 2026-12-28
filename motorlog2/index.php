@@ -72,6 +72,13 @@ try {
     }
     $db=checked_db();
     if ($route==='login' && $method==='POST') { [$d]=payload(); send_json(['ok'=>true,...sign_in($db,$d)]); }
+    if ($route==='mobile-login' && $method==='POST') {
+        [$data]=payload();
+        $user=authenticate_account($db,$data);
+        require_mobile_assignment($db,(int)$user['id']);
+        header('Cache-Control: no-store');
+        send_json(['ok'=>true,...write_token($db,$user,'create',['label'=>'Vehicle Trip Logger mobile'])]);
+    }
     if ($route==='logout' && $method==='POST') {
         check_csrf(); $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'demo_signed_out'=>true]; session_regenerate_id(true);
         send_json(['ok'=>true]);

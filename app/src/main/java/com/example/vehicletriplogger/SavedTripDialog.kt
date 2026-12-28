@@ -32,11 +32,6 @@ internal fun SavedTripDialog(
     var wantsEdit by rememberSaveable(trip.id) { mutableStateOf(false) }
     val editing = wantsEdit && !directory.isRestricted
     var date by rememberSaveable(trip.id) { mutableStateOf(trip.date) }
-    var driver by rememberSaveable(trip.id) { mutableStateOf(trip.driver) }
-    var driverId by rememberSaveable(trip.id) { mutableStateOf(trip.motorlogDriverId) }
-    var vehicleId by rememberSaveable(trip.id) { mutableStateOf(trip.motorlogVehicleId) }
-    var vehicleName by rememberSaveable(trip.id) { mutableStateOf(trip.vehicleName) }
-    var site by rememberSaveable(trip.id) { mutableStateOf(trip.motorlogSite) }
     var purpose by rememberSaveable(trip.id) { mutableStateOf(trip.purpose) }
     var origin by rememberSaveable(trip.id) { mutableStateOf(trip.startLocation) }
     var destination by rememberSaveable(trip.id) { mutableStateOf(trip.endLocation) }
@@ -57,24 +52,8 @@ internal fun SavedTripDialog(
                 if (editing) {
                     TripEditField("Date and time (YYYY-MM-DD HH:MM)", date, { date = it })
                     if (!validDate) Text("Enter a valid date and time.")
-                    if (directory.vehicles.isNotEmpty()) {
-                        val selected = directory.vehicles.firstOrNull { site == directory.site && it.id == vehicleId }
-                        MotorlogPicker(vehicleName.ifBlank { "Choose vehicle" }, selected, directory.vehicles, { it.label }, true) {
-                            if (site != directory.site) driverId = null
-                            site = directory.site
-                            vehicleId = it.id
-                            vehicleName = it.label
-                        }
-                    }
-                    if (directory.drivers.isNotEmpty() && (site.isBlank() || site == directory.site)) {
-                        val selected = directory.drivers.firstOrNull { site == directory.site && it.id == driverId }
-                        MotorlogPicker("Choose driver", selected, directory.drivers, { it.label }, true) {
-                            site = directory.site
-                            driver = it.label
-                            driverId = it.id
-                        }
-                    }
-                    TripEditField("Driver", driver, { driver = it; driverId = null })
+                    Text("Driver: ${trip.driver}")
+                    Text("Vehicle: ${trip.vehicleName}")
                     TripEditField("Trip purpose", purpose, { purpose = it })
                     TripEditField("Starting location", origin, { origin = it.take(98) })
                     TripEditField("Ending location", destination, { destination = it.take(98) })
@@ -103,17 +82,12 @@ internal fun SavedTripDialog(
                 TextButton(enabled = validMileage && validDate, onClick = {
                     onSave(trip.copy(
                         date = date.trim(),
-                        driver = driver.trim(),
                         purpose = purpose.trim(),
                         startLocation = origin.trim(),
                         endLocation = destination.trim(),
                         startOdometer = checkNotNull(startValue),
                         endOdometer = checkNotNull(endValue),
-                        notes = notes,
-                        motorlogDriverId = driverId,
-                        motorlogVehicleId = vehicleId,
-                        motorlogSite = site,
-                        vehicleName = vehicleName
+                        notes = notes
                     ))
                 }) { Text("Save changes") }
             } else if (!directory.isRestricted) {

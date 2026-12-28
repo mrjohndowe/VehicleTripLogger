@@ -100,4 +100,16 @@ $apk=['tag_name'=>'v1.1.9','published_at'=>'2026-12-06','draft'=>false,'prerelea
 ensure(android_release($apk)['version']==='1.1.9','Published Android installer not selected');
 ensure(android_release(array_replace($apk,['tag_name'=>'motorlog-v1.1.9']))===null,'Website release accepted as Android installer');
 ensure(android_release(array_replace($apk,['prerelease'=>true]))===null,'Prerelease Android installer offered');
+ensure(mobile_assignment($db,$limited['id'])===null,'Unlinked account received a mobile assignment');
+$mobileDriver=write_driver($db,'create',['name'=>'Assigned Mobile Driver'])['id'];
+write_account($db,$admin,'update',['id'=>$limited['id'],'display_name'=>'Limited User','role'=>'user','vehicle_ids'=>[$v],'driver_id'=>$mobileDriver]);
+$loggedIn=authenticate_account($db,['username'=>'limited','password'=>'test only password']);
+ensure((int)$loggedIn['id']===(int)$limited['id'],'Mobile credentials did not resolve the account');
+$mobileActor=[...$limited,'mobile_session'=>true];
+$assignment=workspace_state($db,$mobileActor)['mobile_assignment'];
+ensure($assignment===['vehicle_id'=>$v,'driver_id'=>$mobileDriver,'driver_name'=>'Assigned Mobile Driver'],'Wrong mobile assignment');
+$mobileData=['vehicle_id'=>$v,'trip_date'=>'2024-03-02','start_odometer'=>131,'end_odometer'=>132,'purpose'=>'Mobile assignment'];
+yes_fault(fn()=>save_resource($db,$mobileActor,['entity'=>'trip','action'=>'create','data'=>[...$mobileData,'vehicle_id'=>$otherVehicle]]));
+$mobileTrip=save_resource($db,$mobileActor,['entity'=>'trip','action'=>'create','data'=>$mobileData]);
+ensure((int)val($db,'SELECT driver_id FROM trips WHERE id=?',[$mobileTrip['id']])===$mobileDriver,'Mobile trip did not use the linked driver');
 echo "PASS: additive legacy migration, fixed-point money, missing and partial fuel, US MPG km conversion, calendar and release policy\n";

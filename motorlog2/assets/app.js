@@ -239,10 +239,11 @@ function accountForm(row){
  const roles=[['user','User'],['admin','Admin']];
  const assigned=new Set((row?.vehicle_ids||[]).map(Number));
  const vehicles=ui.data.vehicles.map(v=>`<label class="check-field"><input type="checkbox" data-assigned-vehicle value="${esc(v.id)}"${assigned.has(Number(v.id))?' checked':''}> <span>${esc(v.name)}</span></label>`).join('');
- const assignments=section('Assigned vehicles','User accounts can work only with their assigned vehicles.',vehicles||'<p>Add a vehicle before assigning it.</p>');
+ const assignments=section('Assigned vehicles','For mobile sign-in, assign exactly one vehicle and link an active driver.',vehicles||'<p>Add a vehicle before assigning it.</p>');
  const fields=(row?'':field('username','Username','',{required:true}))+
   field('display_name','Display name',row?.display_name,{required:true})+
   field('role','Role',row?.role||'user',{choices:roles,first:null})+
+  field('driver_id','Mobile driver',row?.driver_id,{choices:ui.data.drivers.filter(d=>yn(d.active)).map(d=>[d.id,d.name]),first:'No driver linked'})+
   field('password',row?'New password (optional)':'Password','',{type:'password',required:!row,attrs:'autocomplete="new-password" minlength="12" maxlength="72"'})+
   (row?field('enabled','Account enabled',yn(row.enabled),{type:'check'}):'');
  return simpleForm({title:row?'Edit account':'Add user',fields:formGrid(fields)+assignments,entity:'account',action:row?'update':'create',id:row?.id,

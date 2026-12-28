@@ -13,7 +13,7 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class MotorlogClient(address: String, private val token: String) {
+internal class MotorlogClient(address: String, private val token: String? = null) {
     private val base = try {
         URI(cleanMotorlogAddress(address))
     } catch (_: URISyntaxException) {
@@ -25,8 +25,11 @@ internal class MotorlogClient(address: String, private val token: String) {
             (base.scheme == "https" || (base.scheme == "http" && base.host in listOf("127.0.0.1", "10.0.2.2")))) {
             "Use an HTTPS Motorlog address or local HTTP over USB or the Android emulator."
         }
-        require(token.matches(Regex("ml_[0-9a-fA-F]{64}"))) { "Paste the Motorlog API key that starts with ml_." }
+        require(token == null || token.matches(Regex("ml_[0-9a-fA-F]{64}"))) { "Paste the Motorlog API key that starts with ml_." }
     }
+
+    fun signIn(username: String, password: String): String =
+        request("mobile-login", JSONObject().put("username", username).put("password", password).toString()).getString("token")
 
     fun workspace(): JSONObject = request("state")
 
@@ -129,6 +132,7 @@ internal class MotorlogClient(address: String, private val token: String) {
             .put("vehicle_id", vehicle.getInt("id"))
             .put("expense_date", entry.date)
             .put("category", "Fuel")
+            .put("description", entry.driverName.takeIf { it.isNotBlank() }?.let { "Driver: $it" }.orEmpty())
             .put("odometer", odometer(entry.odometer, workspace))
             .put("gallons", gallons)
             .put("price_per_gallon", String.format(Locale.US, "%.4f", entry.pricePerGallon))
@@ -162,6 +166,8 @@ internal class MotorlogClient(address: String, private val token: String) {
         }
         val saved = save("inspection", "draft", inspection.id, fields
             .put("vehicle_id", vehicle.getInt("id"))
+            .put("driver_id", inspection.motorlogDriverId ?: JSONObject.NULL)
+            .put("inspector_name", inspection.driverName)
             .put("inspection_date", inspection.date.take(10))
             .put("inspection_time", inspection.date.substringAfter(' ', ""))
             .put("odometer", odometer(inspection.odometer, workspace))
@@ -250,7 +256,7 @@ internal class MotorlogClient(address: String, private val token: String) {
             connection.connectTimeout = 10_000
             connection.readTimeout = 25_000
             connection.setRequestProperty("Accept", accept)
-            connection.setRequestProperty("Authorization", "Bearer $token")
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true

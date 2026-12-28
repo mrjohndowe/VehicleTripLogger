@@ -339,8 +339,10 @@ function request_actor(PDO $db, bool $write = false): array {
     $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     if ($authorization !== '') {
         if (!preg_match('/^Bearer (ml_[0-9a-f]{64})$/iD', $authorization, $m)) fail('Enter a valid Motorlog API token.', 401, 'invalid_token');
-        $user = one($db, 'SELECT u.id,u.username,u.display_name,u.role FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE u.enabled=1 AND t.token_hash=? AND t.expires_at>? AND t.revoked_at IS NULL', [hash('sha256', $m[1]), now_iso()]);
+        $user = one($db, 'SELECT u.id,u.username,u.display_name,u.role,t.label AS token_label FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE u.enabled=1 AND t.token_hash=? AND t.expires_at>? AND t.revoked_at IS NULL', [hash('sha256', $m[1]), now_iso()]);
         if (!$user) fail('This API token is invalid, expired, or revoked.', 401, 'invalid_token');
+        if ($user['token_label']==='Vehicle Trip Logger mobile') $user['mobile_session']=true;
+        unset($user['token_label']);
         return $user;
     }
     $user = browser_user($db);
@@ -351,6 +353,11 @@ function request_actor(PDO $db, bool $write = false): array {
 }
 function sign_in(PDO $db, array $data): array {
     check_csrf();
+    $user=authenticate_account($db,$data);
+    set_browser_user((int)$user['id']);
+    return ['message'=>'Signed in.'];
+}
+function authenticate_account(PDO $db, array $data): array {
     $username = strtolower(text_field($data['username'] ?? '', 'Username', 100, true));
     $password = $data['password'] ?? '';
     if (!is_string($password) || strlen($password) > 512 || str_contains($password, "\0")) fail('The username or password is incorrect.', 401, 'bad_login');
@@ -374,8 +381,7 @@ function sign_in(PDO $db, array $data): array {
         }
         $db->commit();
         if (!$valid) fail('The username or password is incorrect.', 401, 'bad_login');
-        set_browser_user((int)$user['id']);
-        return ['message'=>'Signed in.'];
+        return $user;
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
 }
 function mutate(PDO $db, array $actor, string $key, string $raw, callable $fn): array {

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 function tables(PDO $db): array {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -87,6 +87,9 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
             if ($v === 8) {
                 $create('live_zones', "id $id, name VARCHAR(100) NOT NULL, latitude DOUBLE NOT NULL, longitude DOUBLE NOT NULL, radius_m INTEGER NOT NULL");
                 $create('live_zone_entries', "id $id, zone_name VARCHAR(100) NOT NULL, driver_name VARCHAR(120) NOT NULL, vehicle_name VARCHAR(320) NOT NULL, entered_at VARCHAR(30) NOT NULL");
+            }
+            if ($v === 9 && !in_array('driver_id',sql_columns($db,'users'),true)) {
+                $db->exec('ALTER TABLE users ADD COLUMN driver_id INTEGER NULL');
             }
             $stmt = $db->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
             $stmt->execute([$v, gmdate('Y-m-d\TH:i:s\Z')]);

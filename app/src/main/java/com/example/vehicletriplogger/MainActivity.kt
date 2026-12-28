@@ -100,7 +100,9 @@ data class Inspection(
     val items: List<InspectionItem> = defaultInspection(),
     val overallNotes: String = "",
     val motorlogVehicleId: Int? = null,
-    val motorlogSite: String = ""
+    val motorlogSite: String = "",
+    val motorlogDriverId: Int? = null,
+    val driverName: String = ""
 )
 
 fun now(): String =
@@ -335,7 +337,27 @@ fun VehicleTripLoggerApp() {
     val context = LocalContext.current
     val store = remember { Store(context) }
     AndroidAppUpdatePrompt(store)
-    LaunchedEffect(context) { TripLocationService.resumeBackgroundSharing(context) }
+    var directory by remember { mutableStateOf(MotorlogDirectory()) }
+    LaunchedEffect(store) {
+        val address = store.motorlogAddress
+        val token = store.motorlogToken()
+        if (token.isNotBlank()) {
+            try {
+                val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    MotorlogClient(address, token).workspace()
+                }
+                if (state.optJSONObject("actor")?.optBoolean("mobile_session") == true) {
+                    directory = motorlogDirectory(address, state)
+                }
+                store.saveMotorlogDirectory(directory)
+                if (directory.canRecord) TripLocationService.resumeBackgroundSharing(context)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                context.stopService(android.content.Intent(context, TripLocationService::class.java))
+            }
+        }
+    }
 
     var tab by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(tab, store.motorlogAddress, store.motorlogToken()) {
@@ -355,7 +377,6 @@ fun VehicleTripLoggerApp() {
             kotlinx.coroutines.delay(5_000)
         }
     }
-    var directory by remember { mutableStateOf(store.motorlogDirectory()) }
     var sentLogs by remember { mutableStateOf(store.sentLogs()) }
     var skippedLogs by remember { mutableStateOf(store.skippedLogs()) }
     var failedLogs by remember { mutableStateOf(store.failedLogs()) }
@@ -467,7 +488,7 @@ fun VehicleTripLoggerApp() {
 
         ) { pad ->
 
-            if (editingInspection != null && tab == 2) {
+            if (directory.canRecord && editingInspection != null && tab == 2) {
 
                 InspectionScreen(
                     inspection = editingInspection!!,
@@ -494,7 +515,7 @@ fun VehicleTripLoggerApp() {
 
             } else {
 
-                when (tab) {
+                when (if (directory.canRecord) tab else 3) {
 
                     0 -> VehicleDashboard(
                         trips = trips,
@@ -537,7 +558,13 @@ fun VehicleTripLoggerApp() {
                         skippedLogs = skippedLogs,
                         failedLogs = failedLogs,
                         onNew = {
-                            editingInspection = Inspection()
+                            editingInspection = Inspection(
+                                vehicle = directory.assignedVehicle?.label.orEmpty(),
+                                motorlogVehicleId = directory.assignedVehicleId,
+                                motorlogSite = directory.site,
+                                motorlogDriverId = directory.assignedDriver?.id,
+                                driverName = directory.assignedDriver?.label.orEmpty()
+                            )
                         },
                         onOpen = { inspection ->
                             editingInspection = inspection
@@ -615,9 +642,7 @@ fun TripScreen(
     val destinationLabel = { entered: String ->
         entered.trim().ifBlank { routePoints.lastOrNull()?.label().orEmpty() }
     }
-    var driver by rememberSaveable { mutableStateOf("") }
-    var driverId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
-    var vehicleId by rememberSaveable(directory.site) { mutableStateOf<Int?>(null) }
+    val vehicleId = directory.assignedVehicleId
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var openTripId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -633,8 +658,8 @@ fun TripScreen(
         )
     }
     var deletingTrip by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedDriver = directory.drivers.firstOrNull { it.id == driverId }
-    val selectedVehicle = directory.vehicles.firstOrNull { it.id == vehicleId }
+    val selectedDriver = directory.assignedDriver
+    val selectedVehicle = directory.assignedVehicle
     var purpose by remember { mutableStateOf("") }
     val previous = trips.firstOrNull {
         if (selectedVehicle == null) it.motorlogVehicleId == null
@@ -711,38 +736,10 @@ fun TripScreen(
                     )
                 }
 
-                if (directory.drivers.isNotEmpty()) {
-                    MotorlogPicker("Choose driver", selectedDriver, directory.drivers, { it.label }, true) {
-                        driverId = it.id
-                        driver = it.label
-                    }
-                }
-                if (directory.drivers.isEmpty()) {
-                    OutlinedTextField(
-                        value = driver,
-                        onValueChange = { driver = it; driverId = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Driver") }
-                    )
-                }
-
-                if (directory.vehicles.isNotEmpty()) {
-                    MotorlogPicker("Choose vehicle", selectedVehicle, directory.vehicles, { it.label }, true) {
-                        vehicleId = it.id
-                        end = ""
-                    }
-                }
+                Text("Driver: ${selectedDriver?.label.orEmpty()}")
+                Text("Vehicle: ${selectedVehicle?.label.orEmpty()}")
                 TripRecordingControls(selectedVehicle?.id) {
                     scope.launch { listState.animateScrollToItem(1) }
-                }
-
-                if (directory.drivers.isNotEmpty()) {
-                    OutlinedTextField(
-                        value = driver,
-                        onValueChange = { driver = it; driverId = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Driver") }
-                    )
                 }
 
                 OutlinedTextField(
@@ -805,14 +802,14 @@ fun TripScreen(
                 Button(
                     enabled = !TripRouteDraft.recording && validStart && validEnd &&
                         originLabel(origin).isNotBlank() && destinationLabel(destination).isNotBlank() &&
-                        (directory.vehicles.isEmpty() || selectedVehicle != null),
+                        directory.canRecord,
                     onClick = {
                         onSave(
                             Trip(
                                 date = routePoints.firstOrNull()?.let {
                                     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it.time))
                                 } ?: now(),
-                                driver = driver,
+                                driver = selectedDriver?.label.orEmpty(),
                                 purpose = purpose,
                                 startOdometer = checkNotNull(startValue),
                                 endOdometer = checkNotNull(endValue),
@@ -830,8 +827,6 @@ fun TripScreen(
                         )
 
                         TripRouteDraft.clear(context)
-                        driver = ""
-                        driverId = null
                         purpose = ""
                         end = ""
                         notes = ""
@@ -1068,33 +1063,8 @@ fun InspectionScreen(
 
             item {
 
-                if (directory.vehicles.isNotEmpty()) {
-                    val selected = directory.vehicles.firstOrNull {
-                        inspection.motorlogSite == directory.site && it.id == inspection.motorlogVehicleId
-                    }
-                    MotorlogPicker("Choose Motorlog vehicle", selected, directory.vehicles, { it.label }, true) {
-                        onChange(inspection.copy(vehicle = it.label, motorlogVehicleId = it.id, motorlogSite = directory.site))
-                    }
-                }
-
-                OutlinedTextField(
-                    value = inspection.vehicle,
-                    onValueChange = {
-                        onChange(
-                            inspection.copy(
-                                vehicle = it,
-                                motorlogVehicleId = null,
-                                motorlogSite = ""
-                            )
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    label = {
-                        Text("Vehicle / plate")
-                    }
-                )
+                Text("Driver: ${inspection.driverName}")
+                Text("Vehicle: ${inspection.vehicle}")
 
                 OutlinedTextField(
                     value =

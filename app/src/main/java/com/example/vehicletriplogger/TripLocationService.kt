@@ -151,6 +151,11 @@ class TripLocationService : Service(), LocationListener {
     companion object {
         private const val TRACKING_SETTINGS = "continuous_location"
 
+        fun endBackgroundSharing(context: Context) {
+            context.getSharedPreferences(TRACKING_SETTINGS, Context.MODE_PRIVATE).edit().clear().apply()
+            context.stopService(Intent(context, TripLocationService::class.java))
+        }
+
         fun resumeBackgroundSharing(context: Context) {
             if (TripRouteDraft.trackingVehicle != null ||
                 (!hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) &&

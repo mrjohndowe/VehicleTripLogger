@@ -23,7 +23,17 @@ struct MotorlogTrip: Codable, Identifiable {
 
 struct Workspace: Decodable {
     struct Settings: Decodable { let unit: String }
-    struct Actor: Decodable { let displayName: String; let role: String }
+    struct Actor: Decodable {
+        let displayName: String
+        let role: String
+        let mobileSession: Bool?
+    }
+    struct MobileAssignment: Decodable {
+        let vehicleId: Int
+        let driverId: Int
+        let driverName: String
+    }
+    let mobileAssignment: MobileAssignment?
     let actor: Actor
     let settings: Settings
     let today: String
@@ -102,20 +112,27 @@ struct MobileUpdate: Decodable {
 
 struct MotorlogAPI {
     let site: URL
-    private let token: String
+    private let token: String?
 
-    init(address: String, token: String) throws {
+    init(address: String, token: String? = nil) throws {
         guard var components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "https", components.host?.isEmpty == false,
               components.user == nil, components.password == nil, components.query == nil,
               components.fragment == nil,
-              token.range(of: #"^ml_[0-9a-fA-F]{64}$"#, options: .regularExpression) != nil
+              token == nil || token?.range(of: #"^ml_[0-9a-fA-F]{64}$"#, options: .regularExpression) != nil
         else { throw MotorlogError("Enter your HTTPS Motorlog address and personal API token.") }
         if components.path.hasSuffix("/index.php") { components.path.removeLast("index.php".count) }
         if !components.path.hasSuffix("/") { components.path += "/" }
         guard let url = components.url else { throw MotorlogError("Invalid Motorlog address.") }
         site = url
         self.token = token
+    }
+
+    func signIn(username: String, password: String) async throws -> String {
+        struct Session: Decodable { let token: String }
+        let body = try JSONSerialization.data(withJSONObject: ["username": username, "password": password])
+        let session: Session = try await request("mobile-login", body: body)
+        return session.token
     }
 
     func workspace() async throws -> Workspace { try await request("state") }
@@ -212,7 +229,7 @@ struct MotorlogAPI {
         components?.queryItems = [URLQueryItem(name: "r", value: route)] + query
         guard let url = components?.url else { throw MotorlogError("Invalid Motorlog address.") }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpMethod = "POST"
@@ -258,6 +275,8 @@ enum TokenStore {
         else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
+
+    static func clear() { SecItemDelete(query as CFDictionary) }
 
     static func save(_ token: String) throws {
         let data = Data(token.utf8)

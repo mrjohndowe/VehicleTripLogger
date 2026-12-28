@@ -11,14 +11,30 @@ function assigned_vehicles(PDO $db, int $user): array {
     return array_map('intval',array_column(rows($db,'SELECT vehicle_id FROM user_vehicles WHERE user_id=? ORDER BY vehicle_id',[$user]),'vehicle_id'));
 }
 
+function mobile_assignment(PDO $db, int $user): ?array {
+    $assigned=assigned_vehicles($db,$user);
+    $driver=one($db,'SELECT d.id,d.name FROM users u JOIN drivers d ON d.id=u.driver_id WHERE u.id=? AND d.active=1',[$user]);
+    return count($assigned)===1 && $driver ? [
+        'vehicle_id'=>$assigned[0], 'driver_id'=>(int)$driver['id'], 'driver_name'=>$driver['name'],
+    ] : null;
+}
+
+function require_mobile_assignment(PDO $db, int $user): array {
+    return mobile_assignment($db,$user)
+        ?? fail('Ask a Motorlog administrator to link an active driver and assign exactly one vehicle to your account.',403,'assignment_required');
+}
+
 function require_vehicle_access(PDO $db, array $actor, mixed $vehicle): void {
+    if (!empty($actor['mobile_session']) && (int)$vehicle!==require_mobile_assignment($db,(int)$actor['id'])['vehicle_id']) {
+        fail('This vehicle is not assigned to your mobile account.',403,'vehicle_forbidden');
+    }
     if (!is_admin($actor) && !in_array((int)$vehicle,assigned_vehicles($db,(int)$actor['id']),true)) {
         fail('This vehicle is not assigned to your account.',403,'vehicle_forbidden');
     }
 }
 
 function account_list(PDO $db): array {
-    $accounts=rows($db,'SELECT id,username,display_name,role,enabled FROM users ORDER BY display_name,id');
+    $accounts=rows($db,'SELECT id,username,display_name,role,enabled,driver_id FROM users ORDER BY display_name,id');
     foreach ($accounts as &$account) $account['vehicle_ids']=assigned_vehicles($db,(int)$account['id']);
     return $accounts;
 }
@@ -34,6 +50,11 @@ function write_account(PDO $db, array $actor, string $action, array $data): arra
         fail('Enter a password between 12 and 72 bytes.');
     }
     $fields=['display_name'=>$name,'role'=>$role];
+    if (array_key_exists('driver_id',$data)) {
+        $driver=id_field($data['driver_id'],'Driver',false);
+        if ($driver!==null) require_row($db,'drivers',$driver,'Driver');
+        $fields['driver_id']=$driver;
+    }
     $vehicles=$data['vehicle_ids'] ?? null;
     if ($vehicles!==null) {
         if (!is_array($vehicles) || !array_is_list($vehicles)) fail('Choose the vehicles assigned to this account.');
@@ -87,7 +108,7 @@ function save_live_vehicle(PDO $db, array $actor, array $data): array {
         $db->exec('UPDATE app_settings SET id=id WHERE id=1');
         $active=require_row($db,'users',(int)$actor['id'],'Account');
         if (!(int)$active['enabled']) fail('This account is disabled.',403,'forbidden');
-        require_vehicle_access($db,$active,$id);
+        require_vehicle_access($db,[...$active,'mobile_session'=>$actor['mobile_session'] ?? false],$id);
         $old=one($db,'SELECT * FROM vehicle_live WHERE vehicle_id=?',[$id]);
         if (!$old || (int)$old['sampled_ms']<$sample) {
             if ($bearing===null && $old && (int)$old['user_id']===(int)$actor['id'] &&
@@ -134,7 +155,7 @@ function save_live_zone_entries(PDO $db, ?array $previous, int $userId, int $veh
         $driver=require_row($db,'users',$userId,'Account');
         $vehicle=require_row($db,'vehicles',$vehicleId,'Vehicle');
         insert_row($db,'live_zone_entries',[
-            'zone_name'=>$zone['name'], 'driver_name'=>$driver['display_name'],
+            'zone_name'=>$zone['name'], 'driver_name'=>mobile_assignment($db,$userId)['driver_name'] ?? $driver['display_name'],
             'vehicle_name'=>vehicle_name($vehicle), 'entered_at'=>now_iso(),
         ]);
     }

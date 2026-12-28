@@ -219,10 +219,11 @@ function write_settings(PDO $db, string $action, array $d): array {
 }
 function workspace_state(PDO $db, array $actor): array {
     $fleet=fleet_state($db);
+    $assigned=assigned_vehicles($db,(int)$actor['id']);
+    $assignment=mobile_assignment($db,(int)$actor['id']);
     $admin=is_admin($actor);
     $inspections=document_list($db,'inspection');
     if (!$admin) {
-        $assigned=assigned_vehicles($db,(int)$actor['id']);
         $visible=static fn($row)=>in_array((int)$row['vehicle_id'],$assigned,true);
         $fleet['vehicles']=array_values(array_filter($fleet['vehicles'],static fn($row)=>in_array((int)$row['id'],$assigned,true)));
         $fleet['trips']=array_values(array_filter($fleet['trips'],$visible));
@@ -234,7 +235,7 @@ function workspace_state(PDO $db, array $actor): array {
         foreach ($fleet['drivers'] as &$driver) $driver=array_intersect_key($driver,array_flip(['id','name','active']));
         unset($driver);
     }
-    return [...$fleet, 'live_tracking'=>true,'trip_routes'=>true,'trip_metrics'=>true, 'version'=>installed_version(),'actor'=>$actor,'today'=>today_iso(),'week_start'=>monday(today_iso()),
+    return [...$fleet, 'live_tracking'=>true,'trip_routes'=>true,'trip_metrics'=>true, 'version'=>installed_version(),'actor'=>$actor,'mobile_assignment'=>$assignment,'today'=>today_iso(),'week_start'=>monday(today_iso()),
       'inspections'=>$inspections,'sales'=>$admin?document_list($db,'sale'):[],'templates'=>$admin?template_list($db):[],'demo'=>preview_mode(),
       'options'=>['categories'=>EXPENSE_CATEGORIES,'record_kinds'=>RECORD_KINDS,'views'=>VIEW_TYPES,'checklist'=>MOBILE_CHECKLIST,'legacy_checklist'=>CHECKLIST,'results'=>RESULTS,'issue_states'=>ISSUE_STATES,
           'currencies'=>CURRENCIES,'disclosures'=>DISCLOSURES,'titles'=>TITLE_STATES,'warranties'=>WARRANTY_STATES,'payment_states'=>PAYMENT_STATES]];
@@ -247,9 +248,24 @@ function save_resource(PDO $db, array $actor, array $payload): array {
     $account=require_row($db,'users',(int)$actor['id'],'Account');
     if (!(int)$account['enabled']) fail('This account is disabled.',403,'forbidden');
     $actor['role']=$account['role'];
+    if (!empty($actor['mobile_session']) && in_array($entity,['trip','inspection','expense'],true) &&
+        in_array($action,['create','draft','submit'],true)) {
+        $assignment=require_mobile_assignment($db,(int)$actor['id']);
+        require_vehicle_access($db,$actor,id_field($d['vehicle_id'] ?? null,'Vehicle'));
+        if ($entity==='inspection' && !empty($d['id'])) {
+            require_vehicle_access($db,$actor,document_row($db,id_field($d['id'],'Inspection'),'inspection')['vehicle_id']);
+        }
+        if ($entity==='expense') {
+            $d['description']='Driver: '.$assignment['driver_name'];
+        } else {
+            $d['driver_id']=$assignment['driver_id'];
+            if ($entity==='inspection') $d['inspector_name']=$assignment['driver_name'];
+        }
+    }
     if (!is_admin($actor)) {
         $allowed=match ($entity) {
             'trip'=>$action==='create',
+            'expense'=>!empty($actor['mobile_session']) && $action==='create' && ($d['category'] ?? '')==='Fuel',
             'inspection'=>in_array($action,['draft','submit','revise'],true),
             'issue'=>$action==='update',
             'photo'=>$action==='upload' && ($d['owner_kind'] ?? '')==='inspection',

@@ -37,6 +37,8 @@ private final class ZoneNotificationDelegate: NSObject, UIApplicationDelegate, U
 final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var address = UserDefaults.standard.string(forKey: "motorlog.site") ?? ""
     @Published var token = TokenStore.read()
+    @Published var username = ""
+    @Published var password = ""
     @Published var workspace: Workspace?
     @Published var draft: TripDraft {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(draft), forKey: "trip.draft") }
@@ -122,14 +124,31 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         busy = true
         defer { busy = false }
         do {
-            let client = try MotorlogAPI(address: address, token: token.trimmingCharacters(in: .whitespacesAndNewlines))
+            let session: String
+            if username.isEmpty { session = token }
+            else { session = try await MotorlogAPI(address: address).signIn(username: username, password: password) }
+            let client = try MotorlogAPI(address: address, token: session)
             let state = try await client.workspace()
+            guard state.actor.mobileSession == true else {
+                throw MotorlogError("Sign in with your Motorlog username and password to activate your mobile assignment.")
+            }
+            guard let assignment = state.mobileAssignment else {
+                throw MotorlogError("Ask your administrator to link an active driver and assign exactly one vehicle.")
+            }
             let oldSite = UserDefaults.standard.string(forKey: "motorlog.site")
             if let oldSite, oldSite != client.site.absoluteString,
                !draft.points.isEmpty || !draft.purpose.isEmpty || !draft.end.isEmpty {
                 throw MotorlogError("Save or discard the current trip before changing workspaces.")
             }
-            try TokenStore.save(token.trimmingCharacters(in: .whitespacesAndNewlines))
+            let hasDraft = !draft.points.isEmpty || !draft.purpose.isEmpty || !draft.end.isEmpty
+            if hasDraft && ((draft.vehicleId != nil && draft.vehicleId != assignment.vehicleId) ||
+                            (draft.driverId != nil && draft.driverId != assignment.driverId)) {
+                throw MotorlogError("Discard the previous assignment’s trip draft before switching accounts.")
+            }
+            try TokenStore.save(session)
+            token = session
+            username = ""
+            password = ""
             address = client.site.absoluteString
             UserDefaults.standard.set(address, forKey: "motorlog.site")
             api = client
@@ -138,18 +157,34 @@ final class LoggerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             let preferences = UserDefaults.standard
             let savedVehicle = preferences.integer(forKey: "live.vehicle")
             if preferences.string(forKey: "live.site") == address, state.liveTracking == true,
-               state.vehicles.contains(where: { $0.id == savedVehicle }),
+               assignment.vehicleId == savedVehicle,
                [.authorizedAlways, .authorizedWhenInUse].contains(gps.authorizationStatus) {
                 startBackgroundSharing(vehicle: savedVehicle)
             }
             if draft.date.isEmpty { draft.date = state.today }
-            if state.vehicles.count == 1 && draft.vehicleId == nil { chooseVehicle(state.vehicles[0].id) }
+            if draft.vehicleId != assignment.vehicleId || draft.driverId != assignment.driverId {
+                if !hasDraft { chooseVehicle(assignment.vehicleId) }
+                else { draft.vehicleId = assignment.vehicleId }
+                draft.driverId = assignment.driverId
+            }
             status = "Connected as \(state.actor.displayName)."
             await checkUpdates(automatic: true)
         } catch { status = error.localizedDescription }
     }
 
-    func chooseVehicle(_ id: Int?) {
+    func signOut() {
+        guard !busy, !recording else { return }
+        if backgroundVehicle != nil { toggleBackgroundSharing() }
+        TokenStore.clear()
+        token = ""
+        api = nil
+        workspace = nil
+        locations = []
+        zones = nil
+        status = "Signed out."
+    }
+
+    private func chooseVehicle(_ id: Int?) {
         draft.vehicleId = id
         if let vehicle = workspace?.vehicles.first(where: { $0.id == id }) {
             draft.start = String(vehicle.currentOdometer)
@@ -411,6 +446,7 @@ private struct LoggerScreen: View {
     @ObservedObject var model: LoggerModel
     @State private var tab = 0
     @State private var confirmDiscard = false
+    @State private var confirmDiscardAtSignIn = false
     @State private var liveVehicle: Int?
     @State private var orientation = "true"
     @State private var rotation = 0
@@ -446,20 +482,11 @@ private struct LoggerScreen: View {
 
     private var tripForm: some View {
         Form {
-            if let workspace = model.workspace {
+            if let workspace = model.workspace, let assignment = workspace.mobileAssignment {
                 Section("Vehicle and driver") {
-                    Picker("Choose driver", selection: $model.draft.driverId) {
-                        Text("Unassigned").tag(nil as Int?)
-                        ForEach(workspace.drivers.filter { $0.active == 1 }) { driver in
-                            Text(driver.name).tag(Optional(driver.id))
-                        }
-                    }
-                    Picker("Choose vehicle", selection: Binding(get: { model.draft.vehicleId }, set: { model.chooseVehicle($0) })) {
-                        Text("Select vehicle").tag(nil as Int?)
-                        ForEach(workspace.vehicles) { Text($0.name).tag(Optional($0.id)) }
-                    }
-                    if workspace.vehicles.isEmpty { Text("Ask an administrator to assign a vehicle.") }
-                }.disabled(model.recording || model.busy)
+                    LabeledContent("Driver", value: assignment.driverName)
+                    LabeledContent("Vehicle", value: workspace.vehicles.first { $0.id == assignment.vehicleId }?.name ?? "")
+                }
                 Section("GPS route") {
                     Toggle("Share live location", isOn: $model.shareLive)
                         .disabled(model.recording || workspace.liveTracking != true || model.backgroundVehicle != nil)
@@ -614,8 +641,17 @@ private struct LoggerScreen: View {
         Form {
             Section("Motorlog connection") {
                 TextField("HTTPS workspace address", text: $model.address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Personal API token", text: $model.token)
-                Button("Connect and sync") { Task { await model.connect() } }.disabled(model.recording || model.busy || model.backgroundVehicle != nil)
+                if model.workspace == nil {
+                    TextField("Username", text: $model.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Password", text: $model.password)
+                    Button("Sign in") { Task { await model.connect() } }
+                        .disabled(model.busy || model.username.isEmpty || model.password.isEmpty)
+                    if !model.draft.points.isEmpty || !model.draft.purpose.isEmpty || !model.draft.end.isEmpty {
+                        Button("Discard previous trip draft", role: .destructive) { confirmDiscardAtSignIn = true }
+                    }
+                } else {
+                    Button("Sign out") { model.signOut() }.disabled(model.recording || model.busy)
+                }
                 if !model.status.isEmpty { Text(model.status) }
             }
             if model.api != nil {
@@ -626,6 +662,9 @@ private struct LoggerScreen: View {
                 }
             }
         }.navigationTitle("Settings")
+            .confirmationDialog("Discard this trip draft?", isPresented: $confirmDiscardAtSignIn, titleVisibility: .visible) {
+                Button("Discard draft", role: .destructive) { model.discardDraft() }
+            }
     }
 }
 

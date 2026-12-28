@@ -94,8 +94,7 @@ private fun FuelEditor(
     var gallons by rememberSaveable { mutableStateOf(entry?.gallons?.toString().orEmpty()) }
     var price by rememberSaveable { mutableStateOf(entry?.pricePerGallon?.toString().orEmpty()) }
     var full by rememberSaveable { mutableStateOf(entry?.fullTank ?: true) }
-    var choiceId by rememberSaveable { mutableStateOf<Int?>(null) }
-    val choice = directory.vehicles.firstOrNull { it.id == choiceId }
+    val choice = if (entry == null) directory.assignedVehicle else null
     val miles = odometer.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it < 10_000_000 }
     val quantity = gallons.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 10_000 }
     val rate = price.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it <= 10_000 }
@@ -109,17 +108,17 @@ private fun FuelEditor(
         fullTank = full,
         vehicleId = choice?.id ?: entry?.vehicleId,
         vehicleName = choice?.label ?: entry?.vehicleName.orEmpty(),
-        site = if (choice != null) directory.site else entry?.site.orEmpty()
+        site = if (choice != null) directory.site else entry?.site.orEmpty(),
+        driverId = if (entry == null) directory.assignedDriver?.id else entry.driverId,
+        driverName = if (entry == null) directory.assignedDriver?.label.orEmpty() else entry.driverName
     ) else null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (entry == null) "Add fill-up" else "Edit fill-up") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (directory.vehicles.isNotEmpty()) {
-                    MotorlogPicker(entry?.vehicleName?.ifBlank { "Choose vehicle" } ?: "Choose vehicle",
-                        choice, directory.vehicles, { it.label }, true) { choiceId = it.id }
-                }
+                Text("Driver: ${if (entry == null) directory.assignedDriver?.label.orEmpty() else entry.driverName}")
+                Text("Vehicle: ${choice?.label ?: entry?.vehicleName.orEmpty()}")
                 OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") },
                     singleLine = true, isError = validDate == null)
                 FuelNumberField("Odometer (mi)", odometer, { odometer = it }, odometer.isNotBlank() && miles == null)
