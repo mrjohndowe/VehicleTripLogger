@@ -238,7 +238,7 @@ fun MotorlogSettings(
     }
 }
 
-private fun motorlogVehicleName(vehicle: JSONObject): String {
+internal fun motorlogVehicleName(vehicle: JSONObject): String {
     val name = listOf("model_year", "make", "model", "plate")
         .mapNotNull { vehicle.optString(it).takeUnless { value -> value.isBlank() || value == "null" } }
         .joinToString(" ")
