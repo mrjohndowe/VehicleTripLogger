@@ -1,6 +1,11 @@
 package com.example.vehicletriplogger
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +61,8 @@ fun MotorlogSettings(
     onSkipped: (String) -> Unit,
     onFailed: (String) -> Unit,
     onRetrySkipped: () -> Unit,
+    uploadOnly: Boolean = false,
+    onUploadActivityChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -67,6 +74,25 @@ fun MotorlogSettings(
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var decision by remember { mutableStateOf<UploadDecision?>(null) }
+    var uploading by remember { mutableStateOf(false) }
+    var currentUpload by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        onDispose { onUploadActivityChange(false) }
+    }
+    LaunchedEffect(uploadOnly, address, token) {
+        if (!uploadOnly || token.isBlank()) return@LaunchedEffect
+        busy = true
+        status = ""
+        try {
+            workspace = withContext(Dispatchers.IO) { MotorlogClient(address, token).workspace() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            status = error.message ?: "Could not load pending logs."
+        } finally {
+            busy = false
+        }
+    }
     val scope = rememberCoroutineScope()
     decision?.let { prompt ->
         AlertDialog(
@@ -96,6 +122,10 @@ fun MotorlogSettings(
                 status = error.message ?: "Motorlog request failed. Check the connection and try again."
             } finally {
                 busy = false
+                if (uploading) {
+                    uploading = false
+                    onUploadActivityChange(false)
+                }
             }
         }
     }
@@ -104,76 +134,88 @@ fun MotorlogSettings(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Appearance", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (option in AppTheme.entries) {
-                FilterChip(selected = theme == option, onClick = { onThemeChange(option) }, label = { Text(option.name) })
+        if (!uploadOnly) {
+            Text("Appearance", style = MaterialTheme.typography.titleLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (option in AppTheme.entries) {
+                    FilterChip(selected = theme == option, onClick = { onThemeChange(option) }, label = { Text(option.name) })
+                }
+            }
+
+            HorizontalDivider()
+            AndroidAppUpdateSettings(store)
+            HorizontalDivider()
+            Text("Motorlog sign-in", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                value = address,
+                onValueChange = {
+                    if (address == store.motorlogAddress && it != address) token = ""
+                    address = it
+                    workspace = null
+                },
+                label = { Text("Motorlog site address") },
+                enabled = !busy,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(username, { username = it }, label = { Text("Username") },
+                enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(password, { password = it }, label = { Text("Password") },
+                enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth())
+            OutlinedButton(enabled = !busy && ((username.isNotBlank() && password.isNotEmpty()) ||
+                (token.isNotBlank() && username.isBlank() && password.isEmpty())), onClick = {
+                runRequest {
+                    val newLogin = username.isNotBlank()
+                    workspace = withContext(Dispatchers.IO) {
+                        val session = if (newLogin) MotorlogClient(address).signIn(username.trim(), password) else token
+                        val connected = MotorlogClient(address, session).workspace()
+                        require(connected.optJSONObject("actor")?.optBoolean("mobile_session") == true) {
+                            "Sign in with your Motorlog username and password to activate your mobile assignment."
+                        }
+                        store.saveMotorlogConnection(cleanMotorlogAddress(address), session)
+                        connected
+                    }
+                    token = store.motorlogToken()
+                    username = ""
+                    password = ""
+                    val directory = motorlogDirectory(address, checkNotNull(workspace))
+                    onDirectoryChange(directory)
+                    status = if (directory.canRecord) "Signed in as ${directory.assignedDriver?.label}."
+                        else "Ask your administrator to link an active driver and assign exactly one vehicle."
+                }
+            }) { Text(if (token.isBlank() || username.isNotBlank()) "Sign in" else "Refresh assignment") }
+            TextButton(enabled = !busy && !TripRouteDraft.recording &&
+                TripRouteDraft.points.isEmpty(), onClick = {
+                TripLocationService.endBackgroundSharing(context)
+                store.resetMotorlogLogin()
+                onDirectoryChange(MotorlogDirectory())
+                address = store.motorlogAddress
+                username = ""
+                password = ""
+                token = ""
+                workspace = null
+                status = "Saved login cleared."
+            }) { Text("Reset login info") }
+
+        } else {
+            Text("Upload Logs", style = MaterialTheme.typography.headlineSmall)
+            if (uploading) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(72.dp))
+                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(30.dp))
+                }
+                Text(if (decision != null) "Waiting for your decision" else currentUpload)
             }
         }
 
-        HorizontalDivider()
-        AndroidAppUpdateSettings(store)
-        HorizontalDivider()
-        Text("Motorlog sign-in", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(
-            value = address,
-            onValueChange = {
-                if (address == store.motorlogAddress && it != address) token = ""
-                address = it
-                workspace = null
-            },
-            label = { Text("Motorlog site address") },
-            enabled = !busy,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(username, { username = it }, label = { Text("Username") },
-            enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(password, { password = it }, label = { Text("Password") },
-            enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth())
-        OutlinedButton(enabled = !busy && ((username.isNotBlank() && password.isNotEmpty()) ||
-            (token.isNotBlank() && username.isBlank() && password.isEmpty())), onClick = {
-            runRequest {
-                val newLogin = username.isNotBlank()
-                workspace = withContext(Dispatchers.IO) {
-                    val session = if (newLogin) MotorlogClient(address).signIn(username.trim(), password) else token
-                    val connected = MotorlogClient(address, session).workspace()
-                    require(connected.optJSONObject("actor")?.optBoolean("mobile_session") == true) {
-                        "Sign in with your Motorlog username and password to activate your mobile assignment."
-                    }
-                    store.saveMotorlogConnection(cleanMotorlogAddress(address), session)
-                    connected
-                }
-                token = store.motorlogToken()
-                username = ""
-                password = ""
-                val directory = motorlogDirectory(address, checkNotNull(workspace))
-                onDirectoryChange(directory)
-                status = if (directory.canRecord) "Signed in as ${directory.assignedDriver?.label}."
-                    else "Ask your administrator to link an active driver and assign exactly one vehicle."
-            }
-        }) { Text(if (token.isBlank() || username.isNotBlank()) "Sign in" else "Refresh assignment") }
-        TextButton(enabled = !busy && !TripRouteDraft.recording &&
-            TripRouteDraft.points.isEmpty(), onClick = {
-            TripLocationService.endBackgroundSharing(context)
-            store.resetMotorlogLogin()
-            onDirectoryChange(MotorlogDirectory())
-            address = store.motorlogAddress
-            username = ""
-            password = ""
-            token = ""
-            workspace = null
-            status = "Saved login cleared."
-        }) { Text("Reset login info") }
-
-        if (skippedLogs.isNotEmpty()) {
+        if (uploadOnly && skippedLogs.isNotEmpty()) {
             TextButton(enabled = !busy, onClick = onRetrySkipped) {
                 Text("Retry skipped logs (${skippedLogs.size})")
             }
         }
 
-        val connected = workspace
+        val connected = workspace.takeIf { uploadOnly }
         val uploadableRecords = pendingRecords
         if (connected != null && uploadableRecords.isEmpty()) {
             Text("No logs waiting to upload.")
@@ -194,11 +236,14 @@ fun MotorlogSettings(
             if (uploadableRecords.size > batch.size) Text("Logs without this vehicle assignment will stay pending.")
 
             Button(enabled = !busy && batch.isNotEmpty(), onClick = {
+                uploading = true
+                onUploadActivityChange(true)
                 runRequest {
                     val client = MotorlogClient(address, token.trim())
                     var uploaded = 0
                     var skipped = 0
                     for ((log, targetVehicle) in batch) {
+                        currentUpload = "Sending ${uploaded + skipped + 1} of ${batch.size} · ${log.label}"
                         try {
                             val currentWorkspace = withContext(Dispatchers.IO) { client.workspace() }
                             val currentAssignment = currentWorkspace.optJSONObject("mobile_assignment")
@@ -236,7 +281,7 @@ fun MotorlogSettings(
                 }
             }) { Text("Upload ${batch.size} pending logs") }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy && !uploading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotBlank()) Text(status)
     }
 }

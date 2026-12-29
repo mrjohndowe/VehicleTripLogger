@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -360,6 +361,8 @@ fun VehicleTripLoggerApp() {
     }
 
     var tab by rememberSaveable { mutableStateOf(0) }
+    var uploadingLogs by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = uploadingLogs) {}
     LaunchedEffect(tab, store.motorlogAddress, store.motorlogToken()) {
         if (tab == 5) return@LaunchedEffect
         val address = store.motorlogAddress
@@ -427,7 +430,7 @@ fun VehicleTripLoggerApp() {
                         Text("Vehicle Trip Logger")
                     },
                     actions = {
-                        IconButton(onClick = { tab = 3 }) {
+                        IconButton(enabled = !uploadingLogs, onClick = { tab = 3 }) {
                             Icon(Icons.Default.Settings, contentDescription = "Settings")
                         }
                     }
@@ -439,6 +442,7 @@ fun VehicleTripLoggerApp() {
 
                     NavigationBarItem(
                         selected = tab == 0,
+                        enabled = !uploadingLogs,
                         onClick = { tab = 0 },
                         icon = {
                             Icon(Icons.Default.Home, null)
@@ -450,6 +454,7 @@ fun VehicleTripLoggerApp() {
 
                     NavigationBarItem(
                         selected = tab == 1,
+                        enabled = !uploadingLogs,
                         onClick = { tab = 1 },
                         icon = {
                             Icon(Icons.Default.DirectionsCar, null)
@@ -461,6 +466,7 @@ fun VehicleTripLoggerApp() {
 
                     NavigationBarItem(
                         selected = tab == 4,
+                        enabled = !uploadingLogs,
                         onClick = { tab = 4 },
                         icon = { Icon(Icons.Default.LocalGasStation, null) },
                         label = { Text("Fuel") }
@@ -468,13 +474,23 @@ fun VehicleTripLoggerApp() {
 
                     NavigationBarItem(
                         selected = tab == 5,
+                        enabled = !uploadingLogs,
                         onClick = { tab = 5 },
                         icon = { Icon(Icons.Default.LocationOn, null) },
                         label = { Text("Live") }
                     )
 
                     NavigationBarItem(
+                        selected = tab == 6,
+                        enabled = directory.canRecord && !uploadingLogs,
+                        onClick = { tab = 6 },
+                        icon = { Icon(Icons.Default.CloudUpload, null) },
+                        label = { Text("Upload Logs", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                    )
+
+                    NavigationBarItem(
                         selected = tab == 2,
+                        enabled = !uploadingLogs,
                         onClick = { tab = 2 },
                         icon = {
                             Icon(Icons.Default.FactCheck, null)
@@ -593,7 +609,7 @@ fun VehicleTripLoggerApp() {
 
                     5 -> LiveLocations(store.motorlogAddress, store.motorlogToken(), directory, Modifier.padding(pad))
 
-                    3 -> MotorlogSettings(
+                    3, 6 -> MotorlogSettings(
                         theme = theme,
                         onThemeChange = { theme = it; store.theme = it },
                         store = store,
@@ -612,6 +628,8 @@ fun VehicleTripLoggerApp() {
                         },
                         onFailed = { updateFailed(failedLogs + it) },
                         onRetrySkipped = { updateSkipped(emptySet()) },
+                        uploadOnly = tab == 6 && directory.canRecord,
+                        onUploadActivityChange = { uploadingLogs = it },
                         inspections = inspections,
                         modifier = Modifier.padding(pad)
                     )
