@@ -55,10 +55,17 @@ a.tripDelete=id=>confirmation('Delete this trip?','The trip will be removed. The
 
 function expenses(){
  const f=filtersFor('expenses');const fuel=f.category==='Fuel';const found=ui.data.expenses.filter(r=>passRow(r,f,'expense_date'));
- const head=fuel?['Date / vehicle','Odometer','Gallons (US)','Per gallon','Total','MPG (US)','Actions']:['Expense','Vehicle','Category','Vendor','Total','Actions'];
- const content=found.map(r=>{const buttons=r.invoice_id?rowButtons(btn('Open invoice','invoiceView',{data:r.invoice_id,small:true})):editDelete('expense',r.id);return fuel?td(titleCell(shortDate(r.expense_date),r.vehicle_name),`${num(r.odometer)}${r.odometer===null?'':` ${unit()}`}`,num(r.gallons),money(r.price_per_gallon,ui.data.settings.currency,4),`<strong>${money(r.amount)}</strong>`,titleCell(r.mpg===null?'—':num(r.mpg,2),r.fuel_interval),buttons):td(titleCell(r.description||r.category,shortDate(r.expense_date)),esc(r.vehicle_name),chip(r.category,r.category==='Fuel'?'blue':r.invoice_id?'purple':'neutral'),esc(r.vendor||'—'),`<strong>${money(r.amount)}</strong>`,buttons);}).join('');
+ const invoices=new Map(ui.data.invoices.map(invoice=>[String(invoice.id),invoice]));
+ const head=fuel?['Date / vehicle','Odometer','Gallons (US)','Per gallon','Total','MPG (US)','Actions']:['Expense','Vehicle','Category','Vendor','Total','Payments','Actions'];
+ const content=found.map(r=>{const buttons=r.invoice_id?rowButtons(btn('Open invoice','invoiceView',{data:r.invoice_id,small:true})):editDelete('expense',r.id);return fuel?td(titleCell(shortDate(r.expense_date),r.vehicle_name),`${num(r.odometer)}${r.odometer===null?'':` ${unit()}`}`,num(r.gallons),money(r.price_per_gallon,ui.data.settings.currency,4),`<strong>${money(r.amount)}</strong>`,titleCell(r.mpg===null?'—':num(r.mpg,2),r.fuel_interval),buttons):td(titleCell(r.description||r.category,shortDate(r.expense_date)),esc(r.vehicle_name),chip(r.category,r.category==='Fuel'?'blue':r.invoice_id?'purple':'neutral'),esc(r.vendor||'—'),`<strong>${money(r.amount)}</strong>`,expensePayments(invoices.get(String(r.invoice_id))),buttons);}).join('');
  return heading('Fuel & expenses','Track running costs, fuel fills, and per-vehicle US MPG.',link('Export CSV',url('expense-csv',f),{iconName:'download',download:true})+btn('Log fuel','fuelAdd',{iconName:'fuel'})+btn('Add expense','expenseAdd',{style:'primary',iconName:'plus'}))+
  block(fuel?'Fuel history':'Expense history',fuel?'Fuel economy uses completed full-tank intervals.':'Connected invoices appear here once, as repair expenses.',filterForm('expenses',fLabel('vehicle_id','Vehicle',f,vehicleChoices(),'All vehicles')+fLabel('category','Category',f,ui.data.options.categories,'All categories')+dateFilters(f))+`<div class="filter-summary"><span><strong>${num(found.length)}</strong> ${fuel?'fuel entries':'expenses'}</span><span><strong>${money(valTotal(found,'amount'))}</strong> filtered total</span></div>`+table(head,content,empty('wallet','No matching expenses','Add an expense or change the filters.',btn('Add expense','expenseAdd',{style:'primary',iconName:'plus'}))),btn(fuel?'All expenses':'Fuel history','fuelFilter',{style:'ghost',iconName:fuel?'wallet':'fuel',small:true}));
+}
+function expensePayments(invoice){
+ if(!invoice)return '<span class="muted">-</span>';
+ const payments=invoice.payments.map(payment=>`<div>${esc(shortDate(payment.payment_date))} · ${money(payment.amount)} · ${esc(payment.method)}</div>`).join('');
+ const status=chip(invoice.status,invoice.status==='Paid'?'good':invoice.overdue?'bad':'warn');
+ return `<div>${status}<div>Paid ${money(invoice.paid)} · Balance ${money(invoice.balance)}</div>${payments}</div>`;
 }
 function expenseForm(r,startCategory=''){
  const category=r?.category||startCategory||'Maintenance';const v=vehicle(r?.vehicle_id||ui.data.vehicles[0]?.id);
