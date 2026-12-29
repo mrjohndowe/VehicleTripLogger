@@ -7,6 +7,10 @@ on:
       - master
   workflow_dispatch:
     inputs:
+      build_ios:
+        description: Build the iOS simulator app
+        type: boolean
+        default: false
       upload_ios:
         description: Sign and upload the iOS build to App Store Connect for TestFlight
         type: boolean
@@ -100,7 +104,10 @@ jobs:
           fi
 
   ios:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.build_ios || inputs.upload_ios) &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: macos-15
     permissions:
       contents: read
