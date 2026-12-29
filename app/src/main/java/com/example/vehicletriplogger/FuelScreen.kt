@@ -1,6 +1,10 @@
 package com.example.vehicletriplogger
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
+import java.io.File
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -94,6 +98,36 @@ private fun FuelEditor(
     var gallons by rememberSaveable { mutableStateOf(entry?.gallons?.toString().orEmpty()) }
     var price by rememberSaveable { mutableStateOf(entry?.pricePerGallon?.toString().orEmpty()) }
     var full by rememberSaveable { mutableStateOf(entry?.fullTank ?: true) }
+    val context = LocalContext.current
+    var receiptPaths by rememberSaveable { mutableStateOf(ArrayList(entry?.receiptPaths.orEmpty())) }
+    var receiptError by rememberSaveable { mutableStateOf("") }
+    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val file = File(context.filesDir, "fuel-receipt-${UUID.randomUUID()}")
+            try {
+                val input = checkNotNull(context.contentResolver.openInputStream(uri))
+                input.use { source ->
+                    file.outputStream().use { target ->
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 5 * 1024 * 1024)
+                            target.write(buffer, 0, count)
+                        }
+                        require(total > 0)
+                    }
+                }
+                receiptPaths = ArrayList(receiptPaths + file.absolutePath)
+                receiptError = ""
+            } catch (_: Exception) {
+                file.delete()
+                receiptError = "Choose a readable receipt image up to 5 MB."
+            }
+        }
+    }
     val choice = if (entry == null) directory.assignedVehicle else null
     val miles = odometer.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it < 10_000_000 }
     val quantity = gallons.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 10_000 }
@@ -110,7 +144,8 @@ private fun FuelEditor(
         vehicleName = choice?.label ?: entry?.vehicleName.orEmpty(),
         site = if (choice != null) directory.site else entry?.site.orEmpty(),
         driverId = if (entry == null) directory.assignedDriver?.id else entry.driverId,
-        driverName = if (entry == null) directory.assignedDriver?.label.orEmpty() else entry.driverName
+        driverName = if (entry == null) directory.assignedDriver?.label.orEmpty() else entry.driverName,
+        receiptPaths = receiptPaths.toList()
     ) else null
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -128,6 +163,14 @@ private fun FuelEditor(
                     Checkbox(checked = full, onCheckedChange = { full = it })
                     Text("Filled to full")
                 }
+                TextButton(onClick = { receiptPicker.launch("image/*") }) { Text("Add receipt image") }
+                receiptPaths.forEachIndexed { index, path ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Receipt ${index + 1}")
+                        TextButton(onClick = { receiptPaths = ArrayList(receiptPaths - path) }) { Text("Remove") }
+                    }
+                }
+                if (receiptError.isNotEmpty()) Text(receiptError)
                 Text(draft?.let { "Total: ${fuelMoney(it.total)}" } ?: "Total appears when the fields are valid.")
             }
         },

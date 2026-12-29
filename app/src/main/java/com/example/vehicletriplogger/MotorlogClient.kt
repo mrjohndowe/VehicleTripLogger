@@ -128,7 +128,7 @@ internal class MotorlogClient(address: String, private val token: String? = null
         }
         val gallons = String.format(Locale.US, "%.3f", entry.gallons)
         require(gallons.toDouble() > 0) { "Motorlog requires at least 0.001 gallons." }
-        save("expense", "create", entry.id, JSONObject()
+        val saved = save("expense", "create", entry.id, JSONObject()
             .put("vehicle_id", vehicle.getInt("id"))
             .put("expense_date", entry.date)
             .put("category", "Fuel")
@@ -137,6 +137,13 @@ internal class MotorlogClient(address: String, private val token: String? = null
             .put("gallons", gallons)
             .put("price_per_gallon", String.format(Locale.US, "%.4f", entry.pricePerGallon))
             .put("full_tank", entry.fullTank))
+        for (path in entry.receiptPaths) {
+            val file = File(path)
+            save("photo", "upload", "${entry.id}:${file.name}", JSONObject()
+                .put("owner_kind", "fuel")
+                .put("owner_id", saved.getInt("id"))
+                .put("image", photo(file)))
+        }
     }
 
     fun sendInspection(inspection: Inspection, vehicle: JSONObject, workspace: JSONObject) {

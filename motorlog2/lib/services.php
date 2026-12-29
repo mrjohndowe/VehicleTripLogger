@@ -262,13 +262,18 @@ function save_resource(PDO $db, array $actor, array $payload): array {
             if ($entity==='inspection') $d['inspector_name']=$assignment['driver_name'];
         }
     }
+    $fuelReceipt=$entity==='photo' && $action==='upload' && ($d['owner_kind'] ?? '')==='fuel';
+    if ($fuelReceipt) {
+        $expense=fuel_receipt_expense($db,id_field($d['owner_id'] ?? null,'Fuel expense'));
+        require_vehicle_access($db,$actor,$expense['vehicle_id']);
+    }
     if (!is_admin($actor)) {
         $allowed=match ($entity) {
             'trip'=>$action==='create',
             'expense'=>!empty($actor['mobile_session']) && $action==='create' && ($d['category'] ?? '')==='Fuel',
             'inspection'=>in_array($action,['draft','submit','revise'],true),
             'issue'=>$action==='update',
-            'photo'=>$action==='upload' && ($d['owner_kind'] ?? '')==='inspection',
+            'photo'=>$fuelReceipt || ($action==='upload' && ($d['owner_kind'] ?? '')==='inspection'),
             'token'=>in_array($action,['create','revoke'],true),
             default=>false,
         };
@@ -279,7 +284,7 @@ function save_resource(PDO $db, array $actor, array $payload): array {
             if ($id) require_vehicle_access($db,$actor,document_row($db,$id,'inspection')['vehicle_id']);
             if (!$id || $action!=='revise') require_vehicle_access($db,$actor,id_field($d['vehicle_id'] ?? null,'Vehicle'));
         }
-        if ($entity==='issue' || $entity==='photo') {
+        if ($entity==='issue' || ($entity==='photo' && !$fuelReceipt)) {
             $id=$entity==='issue'
                 ? (int)require_row($db,'inspection_issues',id_field($d['id'] ?? null,'Finding'),'Finding')['document_id']
                 : id_field($d['owner_id'] ?? null,'Inspection');

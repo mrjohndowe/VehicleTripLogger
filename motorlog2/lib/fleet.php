@@ -305,10 +305,15 @@ function fleet_state(PDO $db): array {
         $vTotals[$r['vehicle_id']] = ($vTotals[$r['vehicle_id']] ?? 0) + $dist;
     } unset($r);
     $expenses = rows($db, 'SELECT e.*,i.id AS invoice_id FROM expenses e LEFT JOIN invoices i ON i.expense_id=e.id ORDER BY e.expense_date DESC,e.id DESC');
+    $fuelReceipts=[];
+    foreach (rows($db,"SELECT id,owner_id,caption FROM photos WHERE owner_kind='fuel' ORDER BY id") as $receipt) {
+        $fuelReceipts[$receipt['owner_id']][]=$receipt;
+    }
     $mpg = fuel_intervals($expenses, $settings['unit']); $latestMPG = []; $expenseTotal = 0;
     foreach ($expenses as &$r) {
         $r['vehicle_name'] = $vehicleNames[$r['vehicle_id']] ?? '';
         $r['amount'] = money_display((int)$r['amount_minor'], $currency);
+        $r['receipts']=$fuelReceipts[$r['id']] ?? [];
         $r += $mpg[$r['id']] ?? ['mpg'=>null,'fuel_interval'=>''];
         $expenseTotal += (int)$r['amount_minor'];
         if ($r['mpg'] !== null) {

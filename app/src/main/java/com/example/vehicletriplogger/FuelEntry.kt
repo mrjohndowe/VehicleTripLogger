@@ -17,7 +17,8 @@ data class FuelEntry(
     val vehicleName: String = "",
     val site: String = "",
     val driverId: Int? = null,
-    val driverName: String = ""
+    val driverName: String = "",
+    val receiptPaths: List<String> = emptyList()
 ) {
     val total: Double
         get() = BigDecimal.valueOf(gallons).multiply(BigDecimal.valueOf(pricePerGallon))

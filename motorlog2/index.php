@@ -182,7 +182,8 @@ try {
         case 'expense-csv': require_admin($actor); export_csv($db,'expense',$_GET,$actor);
         case 'image':
             $pic=photo_file($db,id_field($_GET['id'] ?? null,'Photo'));
-            if ($pic['owner_kind']!=='inspection') require_admin($actor);
+            if ($pic['owner_kind']==='fuel') require_vehicle_access($db,$actor,fuel_receipt_expense($db,(int)$pic['owner_id'])['vehicle_id']);
+            elseif ($pic['owner_kind']!=='inspection') require_admin($actor);
             else require_vehicle_access($db,$actor,document_row($db,(int)$pic['owner_id'],'inspection')['vehicle_id']);
             header('Content-Type: '.$pic['mime']); header('Content-Length: '.filesize($pic['path']));
             if ($pic['owner_kind']==='payment') {

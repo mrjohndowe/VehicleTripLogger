@@ -381,12 +381,18 @@ function photo_root(): string {
     if (!is_dir($path) && !@mkdir($path,0700,true) && !is_dir($path)) fail('Private photo storage is not writable.',503,'storage');
     return $path;
 }
+function fuel_receipt_expense(PDO $db, int $id): array {
+    $expense=require_row($db,'expenses',$id,'Fuel expense');
+    if ($expense['category']!=='Fuel') fail('Fuel expense was not found.',404,'not_found');
+    return $expense;
+}
 function write_photo(PDO $db, array $d): array {
-    $type=choice_field($d['owner_kind'] ?? '', ['vehicle','inspection','payment'],'photo owner');
+    $type=choice_field($d['owner_kind'] ?? '', ['vehicle','inspection','payment','fuel'],'photo owner');
     $id=id_field($d['owner_id'] ?? null,'Photo owner');
     $key=text_field($d['item_key'] ?? '', 'Checklist item',40);
     $view='';
     if ($type==='vehicle') { require_row($db,'vehicles',$id,'Vehicle'); $key=''; $view=choice_field($d['view_label'] ?? 'Other',VIEW_TYPES,'photo view'); }
+    elseif ($type==='fuel') { fuel_receipt_expense($db,$id); $key=''; }
     elseif ($type==='payment') { require_row($db,'payments',$id,'Payment'); $key=''; }
     else {
         $doc=document_row($db,$id,'inspection');
@@ -415,12 +421,13 @@ function write_photo(PDO $db, array $d): array {
     $GLOBALS['motorlog_staged_upload']=$path;
     $photo=insert_row($db,'photos',['owner_kind'=>$type,'owner_id'=>$id,'item_key'=>$key,'storage_name'=>$name,'mime'=>$mime,'caption'=>$caption,'view_label'=>$view,'created_at'=>now_iso()]);
     if ($type==='vehicle' && bool_field($d['cover'] ?? false)) update_row($db,'vehicles',$id,['cover_id'=>$photo]);
-    return ['id'=>$photo,'message'=>$type==='payment' ? 'Receipt uploaded.' : 'Photo uploaded.'];
+    return ['id'=>$photo,'message'=>in_array($type,['payment','fuel'],true) ? 'Receipt uploaded.' : 'Photo uploaded.'];
 }
 function photo_file(PDO $db, int $id): array {
     $p=require_row($db,'photos',$id,'Photo');
     if ($p['owner_kind']==='vehicle') require_row($db,'vehicles',(int)$p['owner_id'],'Vehicle');
     elseif ($p['owner_kind']==='inspection') document_row($db,(int)$p['owner_id'],'inspection');
+    elseif ($p['owner_kind']==='fuel') fuel_receipt_expense($db,(int)$p['owner_id']);
     elseif ($p['owner_kind']==='payment') require_row($db,'payments',(int)$p['owner_id'],'Payment');
     else fail('Photo was not found.',404,'not_found');
     if (!preg_match('/^[a-f0-9]{56}$/D',$p['storage_name'])) fail('Photo was not found.',404,'not_found');
