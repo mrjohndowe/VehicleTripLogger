@@ -156,6 +156,16 @@ class TripLocationService : Service(), LocationListener {
             context.stopService(Intent(context, TripLocationService::class.java))
         }
 
+        fun armAndroidAuto(context: Context, vehicleId: Int) {
+            if (!hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)) return
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, TripLocationService::class.java)
+                    .setAction("arm_auto").putExtra("auto_vehicle_id", vehicleId))
+            } catch (_: RuntimeException) {
+                TripRouteDraft.error = "Open Trips to enable Android Auto recording."
+            }
+        }
+
         fun resumeBackgroundSharing(context: Context) {
             if (TripRouteDraft.trackingVehicle != null ||
                 (!hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) &&
@@ -199,6 +209,24 @@ class TripLocationService : Service(), LocationListener {
     private var tripSharingVehicle = 0
     private var trackingVehicle = 0
     private var listening = false
+    private var autoArmed = false
+    private var autoConnected = false
+    private var autoRecording = false
+    private var autoStartedThisConnection = false
+    private var movingSince: Long? = null
+    private val carConnection by lazy { androidx.car.app.connection.CarConnection(this).type }
+    private val connectionObserver = androidx.lifecycle.Observer<Int> { connection ->
+        val connected = connection == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_PROJECTION
+        if (connected != autoConnected) {
+            autoConnected = connected
+            movingSince = null
+            autoStartedThisConnection = false
+            if (!connected && autoRecording) {
+                autoRecording = false
+                if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
+            }
+        }
+    }
     private val trackingSettings get() = getSharedPreferences(TRACKING_SETTINGS, MODE_PRIVATE)
 
     private val manager get() = getSystemService(LocationManager::class.java)
@@ -215,7 +243,11 @@ class TripLocationService : Service(), LocationListener {
         TripRouteDraft.load(this)
         val continuous = intent == null || intent.action == "track"
         if (intent?.action == "track" && trackingVehicle > 0) return restartMode()
-        if (continuous) {
+        if (intent?.action == "arm_auto") {
+            if (intent.getIntExtra("auto_vehicle_id", 0) <= 0 || autoArmed) return restartMode()
+            autoArmed = true
+            carConnection.observeForever(connectionObserver)
+        } else if (continuous) {
             trackingVehicle = intent?.getIntExtra("live_vehicle_id", 0)
                 ?: trackingSettings.getInt("vehicle", 0)
             val currentSite = motorlogSite(Store(this).motorlogAddress)
@@ -226,7 +258,9 @@ class TripLocationService : Service(), LocationListener {
         } else if (intent?.action == "stop_trip") {
             if (TripRouteDraft.recording) TripRouteDraft.stopTiming(this)
             tripSharingVehicle = 0
-            if (trackingVehicle == 0) {
+            autoRecording = false
+            autoStartedThisConnection = autoConnected
+            if (trackingVehicle == 0 && !autoArmed) {
                 stopSharingAndExit()
                 return START_NOT_STICKY
             }
@@ -259,8 +293,8 @@ class TripLocationService : Service(), LocationListener {
         try {
             startForeground(31, Notification.Builder(this, channel)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle(if (trackingVehicle > 0) "Background location sharing" else "Recording trip location")
-                .setContentText(if (trackingVehicle > 0) "Sharing vehicle location with your Motorlog workspace." else "Tap Stop when you reach your destination.")
+                .setContentTitle(if (trackingVehicle > 0) "Background location sharing" else if (autoArmed) "Android Auto trip recording" else "Recording trip location")
+                .setContentText(if (trackingVehicle > 0) "Sharing vehicle location with your Motorlog workspace." else if (autoArmed) "Ready to record when Android Auto is connected and you drive." else "Tap Stop when you reach your destination.")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
@@ -279,7 +313,10 @@ class TripLocationService : Service(), LocationListener {
                 trackingSettings.edit().putInt("vehicle", trackingVehicle)
                     .putString("site", motorlogSite(Store(this).motorlogAddress)).apply()
             }
-            if (intent?.action == "record" && !TripRouteDraft.recording) TripRouteDraft.startTiming()
+            if (intent?.action == "record" && !TripRouteDraft.recording) {
+                autoStartedThisConnection = autoConnected
+                TripRouteDraft.startTiming()
+            }
             TripRouteDraft.error = null
         } catch (failure: RuntimeException) {
             TripRouteDraft.error = failure.message ?: "Could not start location recording."
@@ -330,6 +367,21 @@ class TripLocationService : Service(), LocationListener {
         }
         val reliableSpeed = speed?.takeIf { !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 1f }
         observeTravelMode(reliableSpeed, now)
+        if (autoArmed && autoConnected && !autoStartedThisConnection && !TripRouteDraft.recording &&
+            TripRouteDraft.points.isEmpty() && TripRouteDraft.elapsedMs == 0L) {
+            if (reliableSpeed != null && reliableSpeed >= 4.0) {
+                val since = movingSince ?: now.also { movingSince = it }
+                if (now - since >= 4_000L) {
+                    autoStartedThisConnection = true
+                    autoRecording = true
+                    TripRouteDraft.startTiming()
+                    TripRouteDraft.observeLocation(location)
+                    TripRouteDraft.observeSpeed(this, location)
+                }
+            } else {
+                movingSince = null
+            }
+        }
         if (client != null && now - lastShare >= 10_000L && liveRequest?.isActive != true) {
             lastShare = now
             val point = TripPoint(location.latitude, location.longitude, location.time)
@@ -394,6 +446,7 @@ class TripLocationService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        if (autoArmed) carConnection.removeObserver(connectionObserver)
         sharingScope.cancel()
         TripRouteDraft.trackingVehicle = null
         TripRouteDraft.liveStatus = null
@@ -421,7 +474,10 @@ internal fun TripRecordingControls(vehicleId: Int?, onViewPreviousTrips: () -> U
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (it.values.any { granted -> granted }) start(requestedAction)
+        if (it.values.any { granted -> granted }) {
+            if (requestedAction != "arm_auto") start(requestedAction)
+            if (vehicleId != null) TripLocationService.armAndroidAuto(context, vehicleId)
+        }
         else TripRouteDraft.error = "Allow location access to record a route."
     }
     fun startWithPermission(action: String) {
@@ -430,6 +486,14 @@ internal fun TripRecordingControls(vehicleId: Int?, onViewPreviousTrips: () -> U
             hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)) start(action)
         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
+    TextButton(enabled = vehicleId != null, onClick = {
+        if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
+            vehicleId?.let { TripLocationService.armAndroidAuto(context, it) }
+        } else {
+            requestedAction = "arm_auto"
+            permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }) { Text("Enable Android Auto recording") }
     var displayDuration by remember { mutableStateOf(TripRouteDraft.durationMs) }
     LaunchedEffect(TripRouteDraft.recording, TripRouteDraft.elapsedMs) {
         displayDuration = TripRouteDraft.durationMs

@@ -360,6 +360,9 @@ fun VehicleTripLoggerApp() {
         }
     }
 
+    LaunchedEffect(directory.assignedVehicleId) {
+        if (directory.canRecord) directory.assignedVehicleId?.let { TripLocationService.armAndroidAuto(context, it) }
+    }
     var tab by rememberSaveable { mutableStateOf(0) }
     var uploadingLogs by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = uploadingLogs) {}
@@ -689,11 +692,10 @@ fun TripScreen(
     var start by rememberSaveable(vehicleId, previous?.id, suggestedStart) {
         mutableStateOf(suggestedStart?.let { String.format(java.util.Locale.US, "%.3f", it) }.orEmpty())
     }
-    var end by rememberSaveable(vehicleId, previous?.id) { mutableStateOf("") }
+    var endOverride by rememberSaveable(vehicleId, previous?.id) { mutableStateOf<String?>(null) }
     var notes by remember { mutableStateOf("") }
 
     val startValue = start.trim().toDoubleOrNull()
-    val endValue = end.trim().toDoubleOrNull()
     val estimatedMiles = remember(routePoints) {
         if (routePoints.size < 2) null else {
             val segment = FloatArray(1)
@@ -710,6 +712,8 @@ fun TripScreen(
             String.format(java.util.Locale.US, "%.0f", reading)
         }
     }
+    val end = endOverride ?: estimatedEnd.orEmpty()
+    val endValue = end.trim().toDoubleOrNull()
     val validStart = startValue != null && startValue.isFinite() && startValue >= 0
     val validEnd = endValue != null && endValue.isFinite() && endValue >= 0 &&
         (startValue == null || endValue >= startValue)
@@ -793,7 +797,7 @@ fun TripScreen(
 
                 OutlinedTextField(
                     value = end,
-                    onValueChange = { end = it },
+                    onValueChange = { endOverride = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("End odometer (mi)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -805,7 +809,7 @@ fun TripScreen(
                 )
 
                 if (estimatedEnd != null) {
-                    TextButton(onClick = { end = estimatedEnd }) { Text("Use GPS estimate") }
+                    TextButton(onClick = { endOverride = null }) { Text("Use GPS estimate") }
                 }
 
                 OutlinedTextField(
@@ -846,7 +850,7 @@ fun TripScreen(
 
                         TripRouteDraft.clear(context)
                         purpose = ""
-                        end = ""
+                        endOverride = null
                         notes = ""
                     },
                     modifier = Modifier.fillMaxWidth()
