@@ -462,6 +462,7 @@ private struct LoggerScreen: View {
     @State private var rotation = 0
     @State private var zoneName = ""
     @State private var zoneRadius = "150"
+    @State private var zoneCooldown = "15"
     @State private var zoneMessage = ""
     @State private var savingZone = false
 
@@ -618,21 +619,23 @@ private struct LoggerScreen: View {
                     Section("Create a zone around this location") {
                         TextField("Zone name", text: $zoneName)
                         TextField("Radius (50–5,000 m)", text: $zoneRadius).keyboardType(.numberPad)
+                        TextField("Alert cooldown (minutes)", text: $zoneCooldown).keyboardType(.numberPad)
                         Button("Create zone") {
-                            guard let radius = Int(zoneRadius), (50...5000).contains(radius) else { return }
+                            guard let radius = Int(zoneRadius), (50...5000).contains(radius),
+                                  let cooldown = Int(zoneCooldown), (0...1440).contains(cooldown) else { return }
                             let name = zoneName.trimmingCharacters(in: .whitespacesAndNewlines)
                             savingZone = true
                             Task {
                                 defer { savingZone = false }
                                 do {
-                                    try await api.createZone(name: name, location: location, radius: radius)
+                                    try await api.createZone(name: name, location: location, radius: radius, cooldown: cooldown)
                                     zoneName = ""
                                     zoneMessage = "Zone created."
                                     await model.refreshZones(using: api)
                                 } catch { zoneMessage = error.localizedDescription }
                             }
                         }.disabled(savingZone || zoneName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                   !(50...5000).contains(Int(zoneRadius) ?? 0))
+                                   !(50...5000).contains(Int(zoneRadius) ?? 0) || !(0...1440).contains(Int(zoneCooldown) ?? -1))
                     }
                 }
             }

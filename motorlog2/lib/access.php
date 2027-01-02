@@ -134,7 +134,8 @@ function create_live_zone(PDO $db, array $actor, array $data): array {
     $latitude=live_number($data['latitude'] ?? null,-90,90,'Latitude');
     $longitude=live_number($data['longitude'] ?? null,-180,180,'Longitude');
     $radius=integer_field($data['radius_m'] ?? null,'Zone radius',50,5000);
-    $id=insert_row($db,'live_zones',['name'=>$name,'latitude'=>$latitude,'longitude'=>$longitude,'radius_m'=>$radius]);
+    $cooldown=integer_field($data['cooldown_minutes'] ?? 15,'Alert cooldown',0,1440);
+    $id=insert_row($db,'live_zones',['name'=>$name,'latitude'=>$latitude,'longitude'=>$longitude,'radius_m'=>$radius,'cooldown_minutes'=>$cooldown]);
     return ['id'=>$id,'name'=>$name];
 }
 
@@ -152,6 +153,14 @@ function save_live_zone_entries(PDO $db, ?array $previous, int $userId, int $veh
         $radius=(int)$zone['radius_m'];
         if (live_zone_distance($lat,$lon,$zone)>$radius ||
             live_zone_distance((float)$previous['latitude'],(float)$previous['longitude'],$zone)<=$radius) continue;
+        $zoneId=(int)$zone['id'];
+        $last=one($db,'SELECT notified_ms FROM live_zone_notified WHERE zone_id=? AND user_id=?',[$zoneId,$userId]);
+        if ($last && $sample-(int)$last['notified_ms']<(int)$zone['cooldown_minutes']*60_000) continue;
+        if ($last) {
+            statement($db,'UPDATE live_zone_notified SET notified_ms=? WHERE zone_id=? AND user_id=?',[$sample,$zoneId,$userId]);
+        } else {
+            insert_row($db,'live_zone_notified',['zone_id'=>$zoneId,'user_id'=>$userId,'notified_ms'=>$sample]);
+        }
         $driver=require_row($db,'users',$userId,'Account');
         $vehicle=require_row($db,'vehicles',$vehicleId,'Vehicle');
         insert_row($db,'live_zone_entries',[

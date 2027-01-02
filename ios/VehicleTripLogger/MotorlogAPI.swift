@@ -199,9 +199,9 @@ struct MotorlogAPI {
 
     func liveZones() async throws -> LiveZoneState { try await request("live-zones") }
 
-    func createZone(name: String, location: VehicleLocation, radius: Int) async throws {
+    func createZone(name: String, location: VehicleLocation, radius: Int, cooldown: Int) async throws {
         let data: [String: Any] = [
-            "name": name, "latitude": location.latitude, "longitude": location.longitude, "radius_m": radius
+            "name": name, "latitude": location.latitude, "longitude": location.longitude, "radius_m": radius, "cooldown_minutes": cooldown
         ]
         struct Response: Decodable { let ok: Bool }
         let _: Response = try await request("live-zones", body: JSONSerialization.data(withJSONObject: data))

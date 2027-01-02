@@ -330,6 +330,7 @@ internal fun LiveLocations(address: String, token: String, directory: MotorlogDi
     var zoneStatus by remember(address, token) { mutableStateOf<String?>(null) }
     var zoneName by remember(address, token) { mutableStateOf("") }
     var radius by remember(address, token) { mutableStateOf("150") }
+    var cooldown by remember(address, token) { mutableStateOf("15") }
     var creating by remember(address, token) { mutableStateOf(false) }
     var locations by remember(address, token) { mutableStateOf<List<JSONObject>>(emptyList()) }
     var status by remember(address, token) { mutableStateOf("Loading live locations...") }
@@ -459,15 +460,19 @@ internal fun LiveLocations(address: String, token: String, directory: MotorlogDi
                 OutlinedTextField(zoneName, { zoneName = it }, label = { Text("Zone name") }, singleLine = true)
                 OutlinedTextField(radius, { radius = it }, label = { Text("Radius (50–5,000 m)") }, singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                OutlinedTextField(cooldown, { cooldown = it }, label = { Text("Alert cooldown (minutes)") },
+                    singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                val waitMinutes = cooldown.toIntOrNull()
                 val zoneRadius = radius.toIntOrNull()
-                Button(enabled = !creating && zoneName.isNotBlank() && zoneRadius != null && zoneRadius in 50..5000,
+                Button(enabled = !creating && zoneName.isNotBlank() && zoneRadius != null && zoneRadius in 50..5000 && waitMinutes != null && waitMinutes in 0..1440,
                     onClick = {
                         val name = zoneName.trim()
                         val meters = zoneRadius ?: return@Button
+                        val wait = waitMinutes ?: return@Button
                         creating = true
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) { client.createZone(name, lat, lon, meters) }
+                                withContext(Dispatchers.IO) { client.createZone(name, lat, lon, meters, wait) }
                                 zoneName = ""
                                 zoneStatus = "Zone created."
                             } catch (cancelled: CancellationException) {

@@ -43,9 +43,9 @@ internal class MotorlogClient(address: String, private val token: String? = null
 
     fun liveZones(): JSONObject = request("live-zones")
 
-    fun createZone(name: String, latitude: Double, longitude: Double, radius: Int) {
+    fun createZone(name: String, latitude: Double, longitude: Double, radius: Int, cooldown: Int) {
         val data = JSONObject().put("name", name).put("latitude", latitude)
-            .put("longitude", longitude).put("radius_m", radius)
+            .put("longitude", longitude).put("radius_m", radius).put("cooldown_minutes", cooldown)
         request("live-zones", data.toString())
     }
 

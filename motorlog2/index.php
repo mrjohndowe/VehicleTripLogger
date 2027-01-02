@@ -118,7 +118,7 @@ try {
             send_json(['ok'=>true,'locations'=>$locations]);
         case 'live-zones':
             send_json(['ok'=>true,'can_create'=>is_admin($actor),
-                'zones'=>rows($db,'SELECT id,name,latitude,longitude,radius_m FROM live_zones ORDER BY name,id'),
+                'zones'=>rows($db,'SELECT id,name,latitude,longitude,radius_m,cooldown_minutes FROM live_zones ORDER BY name,id'),
                 'entries'=>rows($db,'SELECT * FROM live_zone_entries ORDER BY id DESC LIMIT 30')]);
         case 'live-map':
             $vehicle=id_field($_GET['vehicle_id'] ?? null,'Vehicle');

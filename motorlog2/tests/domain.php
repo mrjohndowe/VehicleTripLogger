@@ -92,7 +92,11 @@ $entry=one($db,'SELECT * FROM live_zone_entries');
 ensure($entry['zone_name']==='Depot' && $entry['driver_name']==='Limited User','Zone entry did not identify the publisher and zone');
 save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'sampled_ms'=>$sample+5]);
 save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-104.6,'sampled_ms'=>$sample+6]);
-ensure((int)val($db,'SELECT COUNT(*) FROM live_zone_entries')===2,'Zone did not trigger again after exit');
+ensure((int)val($db,'SELECT COUNT(*) FROM live_zone_entries')===1,'Zone notified again before the cooldown expired');
+statement($db,'UPDATE live_zone_notified SET notified_ms=?',[$sample-900_000]);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.2,'longitude'=>-104.6,'sampled_ms'=>$sample+7]);
+save_live_vehicle($db,$limited,['vehicle_id'=>$v,'latitude'=>38.3,'longitude'=>-104.6,'sampled_ms'=>$sample+8]);
+ensure((int)val($db,'SELECT COUNT(*) FROM live_zone_entries')===2,'Zone did not notify on re-entry after the cooldown');
 statement($db,'UPDATE vehicle_live SET sampled_ms=?',[$sample-46_000]);
 ensure(live_vehicles($db)===[],'Expired sample is still visible');
 $apk=['tag_name'=>'v1.1.9','published_at'=>'2026-12-06','draft'=>false,'prerelease'=>false,

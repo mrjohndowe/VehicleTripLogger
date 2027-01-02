@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 11;
 
 function tables(PDO $db): array {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -10,7 +10,7 @@ function tables(PDO $db): array {
 }
 
 function sql_columns(PDO $db, string $table): array {
-    if (!in_array($table, ['trips', 'expenses', 'users', 'vehicle_live'], true)) throw new LogicException('Migration table not allowed');
+    if (!in_array($table, ['trips', 'expenses', 'users', 'vehicle_live', 'live_zones', 'live_zone_notified'], true)) throw new LogicException('Migration table not allowed');
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name')
         : array_column($db->query("SHOW COLUMNS FROM `$table`")->fetchAll(), 'Field');
@@ -91,6 +91,27 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
             if ($v === 9 && !in_array('driver_id',sql_columns($db,'users'),true)) {
                 $db->exec('ALTER TABLE users ADD COLUMN driver_id INTEGER NULL');
             }
+            if ($v === 10) {
+                $create('live_zone_notified', 'zone_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (zone_id,user_id), FOREIGN KEY (zone_id) REFERENCES live_zones(id), FOREIGN KEY (user_id) REFERENCES users(id)');
+                $history=rows($db,'SELECT DISTINCT zone_name,driver_name FROM live_zone_entries');
+                foreach ($history as $entry) {
+                    $zones=rows($db,'SELECT id FROM live_zones WHERE name=?',[$entry['zone_name']]);
+                    $accounts=rows($db,'SELECT u.id FROM users u LEFT JOIN drivers d ON d.id=u.driver_id WHERE u.display_name=? OR d.name=?',[$entry['driver_name'],$entry['driver_name']]);
+                    if (count($zones)!==1 || count($accounts)!==1) continue;
+                    $zoneId=(int)$zones[0]['id']; $accountId=(int)$accounts[0]['id'];
+                    if (!val($db,'SELECT 1 FROM live_zone_notified WHERE zone_id=? AND user_id=?',[$zoneId,$accountId])) {
+                        insert_row($db,'live_zone_notified',['zone_id'=>$zoneId,'user_id'=>$accountId]);
+                    }
+                }
+            }
+            if ($v === 11) {
+                if (!in_array('cooldown_minutes',sql_columns($db,'live_zones'),true)) {
+                    $db->exec('ALTER TABLE live_zones ADD COLUMN cooldown_minutes INTEGER NOT NULL DEFAULT 15');
+                }
+                if (!in_array('notified_ms',sql_columns($db,'live_zone_notified'),true)) {
+                    $db->exec('ALTER TABLE live_zone_notified ADD COLUMN notified_ms BIGINT NOT NULL DEFAULT 0');
+                }
+            }
             $stmt = $db->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
             $stmt->execute([$v, gmdate('Y-m-d\TH:i:s\Z')]);
             if ($sqlite) $db->commit();
@@ -102,5 +123,5 @@ function migrate(PDO $db, int $target = SCHEMA_VERSION): void {
 }
 
 function known_install_tables(): array {
-    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live','user_vehicles','live_zones','live_zone_entries'];
+    return ['schema_migrations','app_settings','users','vehicles','engines','trips','expenses','drivers','driver_records','mechanics','invoices','payments','api_tokens','idempotency','login_limits','documents','document_audit','inspection_issues','photos','sale_templates','trip_routes','vehicle_live','user_vehicles','live_zones','live_zone_entries','live_zone_notified'];
 }
